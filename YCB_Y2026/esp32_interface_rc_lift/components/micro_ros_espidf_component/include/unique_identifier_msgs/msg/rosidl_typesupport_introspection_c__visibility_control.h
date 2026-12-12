@@ -1,0 +1,3 @@
+#pragma once
+#include "unique_identifier_msgs/unique_identifier_msgs/msg/rosidl_typesupport_introspection_c__visibility_control.h"
+

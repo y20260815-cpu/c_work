@@ -1,0 +1,33 @@
+ Creating padstack definitions.
+ Creating symbols.
+ ...  50 entities converted.
+ ...  100 entities converted.
+ ...  150 entities converted.
+ ...  200 entities converted.
+ Creating independent data.
+ ...  250 entities converted.
+ WARNING ERROR(SPMHDB-187): SHAPE boundary may not cross itself.  Can't create shape/polygon. iges id 119. Continuing.
+ WARNING ERROR(SPMHDB-187): SHAPE boundary may not cross itself.  Can't create shape/polygon. iges id 165. Continuing.
+ WARNING ERROR(SPMHDB-187): SHAPE boundary may not cross itself.  Can't create shape/polygon. iges id 181. Continuing.
+ ...  300 entities converted.
+ ...  350 entities converted.
+ ...  400 entities converted.
+ ...  450 entities converted.
+ ...  500 entities converted.
+ ...  550 entities converted.
+ ...  600 entities converted.
+ ...  650 entities converted.
+ ...  700 entities converted.
+ ...  750 entities converted.
+ ...  800 entities converted.
+ ...  850 entities converted.
+ ...  900 entities converted.
+ ...  950 entities converted.
+ ...  1000 entities converted.
+ ...  1050 entities converted.
+ ...  1100 entities converted.
+ ...  1150 entities converted.
+ ...  1200 entities converted.
+ ...  1250 entities converted.
+ ...  1300 entities converted.
+ ...  1350 entities converted.

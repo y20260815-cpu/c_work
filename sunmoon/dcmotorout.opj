@@ -1,0 +1,45 @@
+(ExpressProject ""
+  (ProjectVersion "19981106")
+  (ProjectType "PCB")
+  (Folder "Design Resources"
+    (Folder "Library")
+    (File ".\dcmotorout.dsn"
+      (Type "Schematic Design"))
+    (BuildFileAddedOrDeleted "x")
+    (CompileFileAddedOrDeleted "x")
+    (NoModify))
+  (Folder "Outputs")
+  (Folder "Referenced Projects")
+  (PartMRUSelector)
+  (GlobalState
+    (FileView
+      (Path "Design Resources")
+      (Path "Design Resources" ".\dcmotorout.dsn")
+      (Path "Design Resources" ".\dcmotorout.dsn" "SCHEMATIC1")
+      (Select "Design Resources" ".\dcmotorout.dsn" "SCHEMATIC1" "UKey"))
+    (HierarchyView)
+    (Doc
+      (Type "COrCapturePMDoc")
+      (Frame
+        (Placement "44 2 3 -1 -1 -8 -31 0 200 0 150"))
+      (Tab 0))
+    (Doc
+      (Type "COrSchematicDoc")
+      (Frame
+        (Placement "44 0 1 -1 -1 -8 -31 182 1525 182 642")
+        (Scroll "-153 0")
+        (Zoom "65")
+        (Occurrence "/"))
+      (Path "C:\C_WORK\일월\DCMOTOROUT.DSN")
+      (Schematic "SCHEMATIC1")
+      (Page "PWROUT"))
+    (Doc
+      (Type "COrSchematicDoc")
+      (Frame
+        (Placement "44 0 1 -1 -1 -8 -31 208 1551 208 668")
+        (Scroll "-162 5")
+        (Zoom "100")
+        (Occurrence "/"))
+      (Path "C:\C_WORK\일월\DCMOTOROUT.DSN")
+      (Schematic "SCHEMATIC1")
+      (Page "UKey"))))

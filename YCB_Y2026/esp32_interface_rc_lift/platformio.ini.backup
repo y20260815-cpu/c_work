@@ -1,0 +1,50 @@
+[platformio]
+default_envs = esp32dev-ota
+
+[env:esp32dev-serial]
+platform = espressif32
+board = esp32dev
+framework = arduino
+monitor_speed = 115200
+upload_speed = 921600
+upload_protocol = esptool
+upload_port = COM3
+build_flags = -DSERIAL_UPLOAD -DCORE_DEBUG_LEVEL=3 -Iinclude -Icomponents/micro_ros_espidf_component/include -Lcomponents/micro_ros_espidf_component -lmicroros -DROSBRIDGE_HAS_MICROROS=1
+board_build.flash_size = 4MB
+; lib_deps 항목에서 Adafruit 관련 라이브러리 제거 (lib/ 내부 소스만 사용)
+lib_deps =
+; Micro-ROS: use local component (headers + lib)
+lib_extra_dirs = components/micro_ros_espidf_component
+
+[env:ota_diag]
+platform = espressif32
+board = esp32dev
+framework = arduino
+monitor_speed = 115200
+upload_speed = 921600
+upload_protocol = esptool
+upload_port = COM3
+build_flags = -DSERIAL_UPLOAD -DCORE_DEBUG_LEVEL=3 -Iinclude -Icomponents/micro_ros_espidf_component/include -Lcomponents/micro_ros_espidf_component -lmicroros -DROSBRIDGE_HAS_MICROROS=1
+board_build.flash_size = 4MB
+; Build only the diagnostic OTA sketch to avoid multiple setup()/loop() symbols
+src_dir = ota_diag
+lib_deps =
+; Micro-ROS: use local component (headers + lib)
+lib_extra_dirs = components/micro_ros_espidf_component
+
+[env:esp32dev-ota]
+platform = espressif32
+board = esp32dev
+framework = arduino
+platform_packages = framework-arduinoespressif32@3.20005.0
+monitor_speed = 115200
+upload_speed = 921600
+upload_protocol = espota
+upload_port = 192.168.0.60
+;esp32-ota.local
+build_flags = -DOTA_UPLOAD -DCORE_DEBUG_LEVEL=3 -Iinclude -Icomponents/micro_ros_espidf_component/include -Lcomponents/micro_ros_espidf_component -lmicroros -DROSBRIDGE_HAS_MICROROS=1
+board_build.flash_size = 4MB
+; lib_deps 항목에서 Adafruit 관련 라이브러리 제거 (lib/ 내부 소스만 사용)
+lib_deps =
+; Micro-ROS: use local component (headers + lib)
+lib_extra_dirs = components/micro_ros_espidf_component

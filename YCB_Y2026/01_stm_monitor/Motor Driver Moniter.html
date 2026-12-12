@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor Driver Moniter</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f8;--panel:#fff;--line:#c5d2df;--text:#000;--muted:#000;--cyan:#0057b8;--green:#087a3e;--yellow:#8a5900;--red:#b42318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,"Malgun Gothic",sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);background:#fffffff2}
+h1{font-size:18px;margin:0 auto 0 0}
+.header-tools{max-width:100%;min-width:0;margin-left:auto}
+.header-buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:9px}
+.receive-log{width:0;min-width:100%;margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:11px/1.5 ui-monospace,monospace}
+button{border:1px solid #9aafc1;border-radius:8px;padding:8px 12px;background:#fff;color:var(--text);cursor:pointer}
+button.primary{background:#c9e2f7;border-color:#0057a8}
+button:disabled{background:#e5e9ed;border-color:#c5d2df;cursor:not-allowed}
+main{width:100%;padding:14px 0}
+.statusline{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin:0 0 10px}
+.dot{width:9px;height:9px;border-radius:50%;background:#68798b}
+.dot.on{background:var(--green);box-shadow:0 0 10px var(--green)}
+.dot.fault{background:var(--red);box-shadow:0 0 10px var(--red)}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sensor-cards{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:8px}
+.fnd-digit{display:block;width:48px;height:64px;margin:6px 0;background:#191414;border-radius:5px;padding:4px}
+.fnd-digit [data-bit]{fill:#452727}
+.fnd-digit [data-bit].lit{fill:#ff3939}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:12px}
+.label{color:var(--muted);font-size:12px}
+.value{font-size:26px;font-weight:750;margin-top:3px;font-variant-numeric:tabular-nums}
+.value small{font-size:13px;font-weight:500;color:var(--muted);margin-left:4px}
+.subvalue{font:11px ui-monospace,monospace;color:var(--muted);margin-top:4px}
+.pwm-card{grid-column:span 2}
+.pwm-meter{height:13px;position:relative;margin:12px 8px 3px;border-radius:8px;background:linear-gradient(90deg,#c62828,#d9e3eb 49.5%,#d9e3eb 50.5%,#087a3e);overflow:hidden}
+.pwm-meter:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:#53697c}
+.pwm-marker{position:absolute;top:-3px;width:3px;height:19px;background:#142b40;box-shadow:0 0 3px white;transform:translateX(-1px)}
+.range-labels{display:flex;justify-content:space-between;color:var(--muted);font:10px ui-monospace,monospace}
+.adc-card{grid-column:span 2}
+.adc-row{display:flex;align-items:center;gap:10px;margin-top:8px}
+.adc-name{width:78px;color:var(--muted);font-size:11px}
+.bar{height:9px;flex:1;background:#d9e3eb;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--cyan);border-radius:6px}
+.adc-num{width:82px;text-align:right;font:12px ui-monospace,monospace}
+.section{margin:12px 0 7px;color:var(--text);font-size:13px;font-weight:700}
+.io-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) repeat(2,minmax(0,1.6fr));gap:7px}
+.io-grid>.panel{min-width:0}
+.remote-card{margin-top:9px}
+.remote-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:9px}
+.remote-grid pre{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace}
+.fault-panel{min-width:0}
+.fault-panel-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.fault-panel .fault-panel-heading h2{margin:0}
+.fault-panel pre{margin:0;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}
+.relay-panel{margin-top:9px}
+.relay-list{display:grid;gap:9px;margin-top:10px}
+.relay-row{display:flex;align-items:center;gap:10px;font-size:12px}
+.relay-row span{min-width:0;overflow-wrap:anywhere}
+.relay-row strong{margin-left:auto;font:12px ui-monospace,monospace}
+.relay-led{width:13px;height:13px;flex:none;border-radius:50%;border:1px solid #8597a8;background:#b9c6d1}
+.relay-row[data-state="on"] .relay-led{background:var(--green);border-color:var(--green);box-shadow:0 0 5px #087a3e66}
+.relay-row[data-state="off"] .relay-led{background:#fff;border-color:#8597a8}
+.io-item{border:1px solid var(--line);border-radius:8px;padding:9px;text-align:center;background:var(--panel)}
+.io-item strong{display:block;margin-top:4px;font-size:14px}
+.io-item.drive-blocked{background:#ffebe9;border-color:var(--red)}
+.fnr-toggle{display:grid;grid-template-columns:22px auto;grid-template-rows:repeat(3,30px);gap:4px 10px;justify-content:center;align-items:center;margin-top:8px;text-align:left}
+.fnr-track{grid-column:1;grid-row:1 / 4;align-self:stretch;border:1px solid #9aafc1;border-radius:12px;background:#d9e3eb;position:relative}
+.fnr-knob{position:absolute;left:2px;right:2px;height:24px;top:calc(50% - 12px);border-radius:8px;background:#486077;transition:top .15s}
+.fnr-toggle[data-position="forward"] .fnr-knob{top:3px;background:var(--green)}
+.fnr-toggle[data-position="stop"] .fnr-knob{background:var(--yellow)}
+.fnr-toggle[data-position="reverse"] .fnr-knob{top:calc(100% - 27px);background:var(--cyan)}
+.fnr-position{grid-column:2;color:var(--muted);font-size:12px}
+.fnr-position.selected{color:var(--text);font-weight:750}
+.active{color:var(--text)}
+.inactive{color:var(--muted)}
+.relay{color:var(--text)}
+.charts{margin-top:10px}
+.panel h2{font-size:13px;margin:0 0 6px;color:var(--text)}
+canvas{display:block;width:100%;height:220px}
+#time-axis{height:20px}
+#vcu-chart-panel{position:relative}
+#vcu-event-overlay{position:absolute;display:block;pointer-events:none;z-index:3;width:auto;height:auto}
+#vcu-time-axis{height:24px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:10px;color:var(--muted);margin-top:4px}
+.legend span:before{content:"";display:inline-block;width:12px;height:3px;margin:0 5px 3px 0;background:var(--c)}
+.legend .dashed:before{height:0;background:none;border-top:2px dashed var(--c)}
+.legend .toggle{cursor:pointer;user-select:none;border-radius:4px;padding:2px 4px;transition:opacity .15s,background .15s}
+.legend .toggle:hover,.legend .toggle:focus{background:#e2e8f0;outline:none}
+.legend .toggle.off{opacity:.3;text-decoration:line-through}
+.legend .all-toggle{font-weight:800;border:1px solid var(--line);background:#f8fafc;color:var(--text)}
+.legend .all-toggle:before{display:none}
+.bottom{margin-top:10px}
+.schema{font:11px/1.6 ui-monospace,monospace;color:var(--text);overflow-wrap:anywhere}
+code{color:var(--text)}
+.hint{font-size:11px;color:var(--muted);line-height:1.55}
+@media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.io-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pwm-card,.adc-card{grid-column:span 2}}
+@media(max-width:460px){header{padding:9px}header h1{width:100%;font-size:16px}main{padding:9px 0}.card{padding:9px}.value{font-size:22px}.io-grid{grid-template-columns:1fr;gap:5px}.io-item{padding:7px 3px;font-size:11px}}
+.vcu-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:8px}
+.vcu-motor{margin-bottom:8px}
+.vcu-motor h2{margin:0 0 8px;font-size:14px}
+.vcu-log{max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}
+.vehicle-badge{padding:4px 12px;border-radius:999px;border:1px solid #0057a8;background:#c9e2f7;color:var(--text);font-size:13px;font-weight:800;white-space:nowrap}
+.vehicle-badge[data-vehicle="SM"]{border-color:#087a3e;background:#d8f3e3}
+.vehicle-badge[data-vehicle="VCU"]{border-color:#8a5900;background:#fdeecd}
+.fw-version{color:var(--muted);font:12px ui-monospace,monospace;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>Motor Driver Moniter</h1>
+  <strong id="vehicle-badge" class="vehicle-badge">수신 대기</strong>
+  <span id="fw-version" class="fw-version"></span>
+  <div class="header-tools">
+    <div class="header-buttons">
+      <button id="connect" class="primary">시리얼 연결</button>
+      <label for="demo-protocol">데모</label>
+      <select id="demo-protocol"><option value="SM">SM</option><option value="VCU">Y-Driver</option></select>
+      <button id="demo">데모 실행</button>
+      <button id="pause" aria-pressed="false">일시정지</button>
+      <button id="save" disabled>CSV 저장</button>
+      <button id="clear">초기화</button>
+    </div>
+    <pre id="log" class="receive-log" aria-label="수신 로그"></pre>
+  </div>
+</header>
+<main>
+  <p class="statusline"><i id="dot" class="dot"></i><span id="status">115200 baud · 연결 대기 중 (Chrome/Edge Web Serial)</span><span id="count"></span></p>
+  <p class="statusline">수신 프로토콜: <strong id="protocol">대기 중</strong> · SM / Y-Driver 자동 감지 · 공통 화면</p>
+  <p class="statusline">운반차 모드 <strong id="drive-mode" role="status">--</strong></p>
+  <div class="section">구동 및 센서 실시간 값</div>
+  <section class="cards sensor-cards">
+  <section class="panel fault-panel">
+    <div class="fault-panel-heading">
+      <h2>보호·정지 로그</h2>
+      <button type="button" id="clear-fault-log" aria-controls="fault-log">로그 클리어</button>
+    </div>
+    <p class="statusline">FAULT_IN <strong id="fault-in" role="status">--</strong>
+      모터 보호 래치 <strong id="motor-fault-latched" role="status">--</strong></p>
+    <pre id="fault-log" role="log" aria-label="운반차 보호 및 정지 로그">수신된 보호·정지 로그 없음</pre>
+  </section>
+    <article class="card"><div class="label" id="voltage-label">배터리 전압 · ADC_VLT GPIO33</div><div class="value" id="voltage">--<small>V</small></div><div class="subvalue" id="voltage-raw">ADC -- / 4095</div></article>
+    <article class="card"><div class="label">구동 전류 · ADC3_SHUNT GPIO35</div><div class="value" id="current">--<small>A</small></div><div class="subvalue" id="current-raw">ADC -- / 4095</div></article>
+    <article class="card"><div class="label">온도 · ADC_FT GPIO32</div><div class="value" id="temperature">--<small>°C</small></div><div class="subvalue" id="temperature-raw">ADC -- / 4095</div></article>
+    <article class="card"><div class="label">BEMF 추정 회전수 · ADC_TBD GPIO34 · pAN14_S0</div><div class="value" id="rpm">--<small>rpm</small></div><div class="subvalue" id="bemf-raw">ADC -- / 4095</div></article>
+    <article class="card">
+      <div class="label">드라이버 FND</div>
+      <svg class="fnd-digit" id="fnd-digit" viewBox="0 0 58 76" aria-hidden="true">
+        <polygon data-bit="0" points="10,5 39,5 44,9 39,13 10,13 5,9"/>
+        <polygon data-bit="1" points="44,11 48,16 48,32 44,37 40,32 40,16"/>
+        <polygon data-bit="2" points="44,39 48,44 48,60 44,65 40,60 40,44"/>
+        <polygon data-bit="3" points="10,63 39,63 44,67 39,71 10,71 5,67"/>
+        <polygon data-bit="4" points="5,39 9,44 9,60 5,65 1,60 1,44"/>
+        <polygon data-bit="5" points="5,11 9,16 9,32 5,37 1,32 1,16"/>
+        <polygon data-bit="6" points="10,34 39,34 44,38 39,42 10,42 5,38"/>
+        <circle data-bit="7" cx="53" cy="67" r="4"/>
+      </svg>
+      <div class="subvalue" id="fnd-status">미지원</div>
+    </article>
+  </section>
+  <section class="cards">
+    <article class="card pwm-card">
+      <div class="label">제어 구동 PWM · -100% 역회전 / +100% 정회전</div>
+      <div class="subvalue">실제 출력 제한: -90% ~ +90% · 부트스트랩 충전시간 확보</div>
+      <div class="value pwm-value" id="pwm">--<small>%</small></div>
+      <div class="pwm-meter"><i id="pwm-marker" class="pwm-marker" style="left:50%"></i></div>
+      <div id="pwm2-row" hidden>
+        <div class="value pwm-value" id="pwm2">--<small>% M2</small></div>
+        <div class="pwm-meter"><i id="pwm-marker2" class="pwm-marker" style="left:50%"></i></div>
+      </div>
+      <div class="range-labels"><span>-100 역회전</span><span>0 정지</span><span>+100 정회전</span></div>
+    </article>
+    <article class="card adc-card">
+      <div class="label">구동 ADC 입력 (12-bit · 0~4095)</div>
+      <div class="adc-row"><span class="adc-name">ADC VR1</span><span class="bar"><i id="adc1-bar"></i></span><span id="adc1" class="adc-num">-- / 4095</span></div>
+      <div class="adc-row"><span class="adc-name">ADC VR2</span><span class="bar"><i id="adc2-bar"></i></span><span id="adc2" class="adc-num">-- / 4095</span></div>
+    </article>
+  </section>
+  <div class="section">디지털 입력 및 EMB 출력</div>
+  <section class="io-grid" id="io">
+    <div id="fnr-card" class="io-item"><span class="label">FNR 입력</span>
+      <div id="fnr-toggle" class="fnr-toggle" role="img" aria-label="FNR 수신 대기">
+        <span class="fnr-track" aria-hidden="true"><i class="fnr-knob"></i></span>
+        <span id="fnr-forward" class="fnr-position">전진 · A+</span>
+        <span id="fnr-stop" class="fnr-position">정지</span>
+        <span id="fnr-reverse" class="fnr-position">후진 · A-</span>
+      </div>
+      <strong id="fnr-state" class="inactive">대기</strong>
+      <strong id="fnr-psd" class="inactive">pSD: --</strong>
+    </div>
+    <div class="io-item"><span class="label" id="turn-title">LIFT UP/DN 입력</span>
+      <div id="turn-toggle" class="fnr-toggle" role="img" aria-label="LIFT UP/DN 수신 대기">
+        <span class="fnr-track" aria-hidden="true"><i class="fnr-knob"></i></span>
+        <span id="turn-forward" class="fnr-position">UP · B+</span>
+        <span id="turn-stop" class="fnr-position">중립</span>
+        <span id="turn-reverse" class="fnr-position">DN · B-</span>
+      </div>
+      <strong id="turn-state" class="inactive">대기</strong>
+      <span class="label">B+ <span id="turn-bp">--</span> / B- <span id="turn-bm">--</span></span>
+    </div>
+    <div class="io-item"><span class="label">브레이크 릴레이 · EMB_RELAY</span><strong id="emb">--</strong><span id="emb-level" class="label">출력: --</span><p id="emb-delay" class="hint">브레이크 지연: --</p></div>
+    <div id="emergency-card" class="io-item"><span class="label">비상정지 · EMR</span><strong id="emergency" role="status">--</strong></div>
+    <section class="panel">
+    <h2>보조 릴레이 출력 상태 · LED</h2>
+    <div class="relay-list">
+      <div id="relay-x1" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>RELAY4_X1 · IOO_3 · 펌프 M</span><strong>--</strong></div>
+      <div id="relay-x2" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>RELAY5_X2 · IOO_4 · SV1</span><strong>--</strong></div>
+      <div id="relay-x3" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>RELAY6_X3 · IOO_5 · SV2</span><strong>--</strong></div>
+      <div id="relay-x4" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>RELAY7_X4 · IOO_6 · CSV1</span><strong>--</strong></div>
+      <div id="relay-x5" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>RELAY8_X5 · IOO_7 · CSV2</span><strong>--</strong></div>
+    </div>
+    <p class="hint">PCA9555 출력 래치 기준 · 실제 릴레이 접점 피드백 아님 · 녹색=ON, 소등=OFF, 회색=미수신/미지원</p>
+    </section>
+    <section class="panel">
+      <h2>C+/C-/D+/D- 입력 · LED</h2>
+      <div class="relay-list">
+        <div id="cast-up-limit" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>C+ · CAST_UP_Limit</span><strong>--</strong></div>
+        <div id="cast-dn-limit" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>C- · CAST_DN_Limit</span><strong>--</strong></div>
+        <div id="d-plus-input" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>D+</span><strong>--</strong></div>
+        <div id="d-minus-input" class="relay-row"><i class="relay-led" aria-hidden="true"></i><span>D-</span><strong>--</strong></div>
+      </div>
+      <p id="auxiliary-state" class="hint">출력 조합: --</p>
+      <p class="hint">녹색=Low 활성 · 소등=High · C Low=CAST 차단</p>
+    </section>
+  </section>
+  <div id="sm-extra">
+  <section class="charts">
+    <article class="panel">
+      <h2>PWM / BEMF RPM 추이</h2>
+      <canvas id="drive-chart" aria-label="PWM, 회전수 및 전자브레이크 출력 ON/OFF 추이"></canvas>
+      <h2>전압 / 전류 / FET 온도 추이</h2>
+      <canvas id="sensor-chart" aria-label="전압 0–100 V, 전류 0–200 A, FET 온도 0–100 °C"></canvas>
+      <canvas id="time-axis" aria-label="공통 시간축"></canvas>
+      <div class="legend"><span style="--c:#0057b8">실제 PWM -100~+100%</span><span class="dashed" style="--c:#0086a8">램프 PWM</span><span style="--c:#7850a8">RPM -3600~+3600</span><span style="--c:#b45309">배터리 전압 0–100 V (왼쪽)</span><span style="--c:#6d28a3">전류 0–200 A (오른쪽)</span><span style="--c:#374151">FET 온도 0–100 °C (왼쪽)</span><span style="--c:#087a3e">EMB ON=해제</span><span style="--c:#facc15">램프 PWM 0부터 300 ms</span><span style="--c:#c62828">EMB OFF=체결 (출력 래치)</span><span style="--c:#b91c1c">FAULT 세로선 (보호 로그 수신)</span></div>
+    </article>
+  </section>
+  <section class="panel remote-card">
+    <h2>리모컨 송수신 · ESP-NOW</h2>
+    <p id="remote-ready" class="hint">진단 데이터 수신 대기</p>
+    <div class="remote-grid">
+      <div><strong>수신 RX</strong><pre id="remote-rx">--</pre></div>
+      <div><strong>송신 TX</strong><pre id="remote-tx">--</pre></div>
+      <div><strong>무선 전송 결과</strong><pre id="remote-result">--</pre></div>
+    </div>
+  </section>
+  <section class="bottom">
+    <article class="panel">
+      <h2>UART 데이터 형식 (100 ms 권장)</h2>
+      <p class="hint">전압·전류·온도 표시값은 펌웨어의 저역통과 필터로 평활화됩니다. 급변 시 전압·전류는 약 1.1초, 온도는 약 2.2초 후 변화량의 90%를 반영합니다. ADC 원시값과 구동 보호에는 이 필터를 적용하지 않습니다.</p>
+      <div class="schema"><code>$SM</code>,time_ms,adc_vr1_raw,adc_vr2_raw,fnr_a_plus,fnr_a_minus,turn_b_plus,turn_b_minus,emb_relay,pwm_percent,adc_vlt_raw,voltage_v,adc_shunt_raw,current_a,adc_ft_raw,temp_c,adc_bemf_raw,rpm,psd_level,ioo_output_mask,ioi_input_mask,brake_delay_ms,vr1_filtered,vr2_filtered,emergency_latched,drive_mode,fault_in_level,motor_fault_latched,ramp_zero_ms,pwm_ramp_percent</div>
+      <p class="hint">디지털 입력은 논리 활성값 1/0, EMB_RELAY는 출력값 1=해제(EMB_Release), 0=체결입니다. 전압은 GPIO33 ADC 원시값 426.5→25.18V, 998.5→50.41V 실측점과 0V 원점을 사용한 2차 보정식으로 환산합니다. 실측점 사이에서 보정한 값이므로 다른 전압 범위에서는 추가 확인이 필요합니다. 전류는 기존 샌트 환산식, 온도는 10K NTC/Beta 3435 식으로 환산합니다. RPM은 ADC_TBD(GPIO34)에 연결한 pAN14_S0의 ADC 보정 전압, 기동 시 영점 보정, 회로 이득 1/15와 보정된 DC 전압을 이용한 추정값입니다. 현재 펌웨어는 구동 중 PWM/FET 차단이나 정착 대기 없이 ADC를 3회 읽으므로, 실제 회전수는 하드웨어에서 검증해야 합니다. 입력 전압 범위와 양방향 포화 여부도 확인해야 합니다. JSON 한 줄 입력도 지원합니다.</p>
+      <div class="schema">예: <code>$SM,100,2048,1500,1,0,0,1,1,35,1800,75.2,390,3.8,1700,26.4,2100,1320,1,31,182,300</code></div>
+    </article>
+  </section>
+  </div>
+  <div id="vcu-view" hidden>
+    <div class="section">Y-Driver 추가 상태</div>
+    <section class="vcu-cards" id="vcu-common"></section>
+    <div class="section">모터 구동 값</div>
+    <section class="panel vcu-motor"><h2>Motor 1</h2><div class="vcu-cards" id="vcu-motor1"></div></section>
+    <section class="panel vcu-motor"><h2>Motor 2</h2><div class="vcu-cards" id="vcu-motor2"></div></section>
+    <section class="panel" id="vcu-chart-panel">
+      <canvas id="vcu-event-overlay" aria-hidden="true"></canvas>
+      <h2>Y-Driver CAN 입력(Source) / Target PWM / RPM 추이</h2>
+      <canvas id="vcu-drive-chart" aria-label="두 모터 CAN 입력, Target PWM 및 원시 RPM 동시 추이"></canvas>
+      <h2>전압 / 전류 / 온도 추이</h2>
+      <canvas id="vcu-sensor-chart" aria-label="전압, 전류 및 온도 추이"></canvas>
+      <canvas id="vcu-time-axis" aria-label="최신 시점 기준 경과 시간(ms)"></canvas>
+      <div class="legend" id="vcu-legend"><span class="toggle all-toggle" data-all="true" tabindex="0">전체 OFF</span><span class="toggle dashed" data-series="m1-can" style="--c:#60a5fa" tabindex="0">M1 CAN Source (%)</span><span class="toggle" data-series="m1-target" style="--c:#0057b8" tabindex="0">M1 Target PWM (%)</span><span class="toggle" data-series="m1-rpm" style="--c:#7850a8" tabindex="0">M1 RPM / 36</span><span class="toggle dashed" data-series="m2-can" style="--c:#fb7185" tabindex="0">M2 CAN Source (%)</span><span class="toggle" data-series="m2-target" style="--c:#b42318" tabindex="0">M2 Target PWM (%)</span><span class="toggle" data-series="m2-rpm" style="--c:#c27000" tabindex="0">M2 RPM / 36</span><span class="toggle" data-series="source-zero" style="--c:#111827" tabindex="0">Source PWM 0</span><span class="toggle" data-series="brake-on" style="--c:#dc2626" tabindex="0">전자브레이크 체결</span><span class="toggle" data-series="brake-off" style="--c:#16a34a" tabindex="0">전자브레이크 해제</span><span class="toggle" data-series="voltage" style="--c:#b45309" tabindex="0">전압 V</span><span class="toggle" data-series="current" style="--c:#6d28a3" tabindex="0">전류 A (오른쪽)</span><span class="toggle" data-series="fet-temp" style="--c:#374151" tabindex="0">FET °C</span><span class="toggle" data-series="motor-temp" style="--c:#0086a8" tabindex="0">모터 °C</span></div>
+      <p class="hint">최근 60초 · 공통 세로축 -100~100: CAN 명령 ÷10 = %, Target PWM ×100 = %, RPM ÷36 (±3600 rpm = ±100). 검은 선은 수신된 CAN 명령의 0 시점, 갈색 구간은 브레이크 체결 수신 시점에서 STM 측정시간을 역산한 위치입니다. UART 수신 지연에 따라 실제 시점과 차이가 날 수 있습니다.</p>
+    </section>
+    <section class="panel bottom">
+      <h2>Y-Driver 상태 및 진단 로그</h2>
+      <div class="vcu-cards" id="vcu-status"></div>
+      <pre class="vcu-log" id="vcu-log" role="log">진단 데이터 수신 대기</pre>
+    </section>
+    <section class="panel bottom">
+      <h2>UART 데이터 형식 · 115200 baud · 8-N-1</h2>
+      <div class="schema"><code>$VCU</code>,time_ms,source,can_ready,adc1,adc2,fnr1,fnr2,toggle,button,accel_raw,byte3_raw,can_cmd1,can_cmd2,target_pwm1,target_pwm2,drive_pwm1,drive_pwm2,rpm_raw1,rpm_raw2,rpm_obs1,rpm_obs2,fet_temp,motor_temp,voltage,current,emb_brake,error,turn_left,turn_right,voltage_adc,current_adc,adc_raw0..adc_raw9,fnd_pattern,brake_apply_ms,brake_request_ms,brake_apply_seq</div>
+      <p class="hint">PWM은 -1~1 비율, 브레이크는 1=체결, 0=해제입니다. A+/A−는 FNR, B+/B−는 좌/우 조향 입력입니다. 각 입력은 1=활성입니다.</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const fields=['time_ms','adc_vr1_raw','adc_vr2_raw','fnr_a_plus','fnr_a_minus','turn_b_plus','turn_b_minus','emb_relay','pwm_percent','adc_vlt_raw','voltage_v','adc_shunt_raw','current_a','adc_ft_raw','temp_c','adc_bemf_raw','rpm','psd_level','ioo_output_mask','ioi_input_mask','brake_delay_ms','vr1_filtered','vr2_filtered','emergency_latched','drive_mode','fault_in_level','motor_fault_latched','ramp_zero_ms','pwm_ramp_percent'];
+const samples=[];
+const vcuFields=['time_ms','source','can_ready','adc1','adc2','fnr1','fnr2','toggle','button','accel_raw','byte3_raw','can_cmd1','can_cmd2','target_pwm1','target_pwm2','drive_pwm1','drive_pwm2','rpm_raw1','rpm_raw2','rpm_obs1','rpm_obs2','fet_temp','motor_temp','voltage','current','emb_brake','error','turn_left','turn_right','voltage_adc','current_adc','adc_raw0','adc_raw1','adc_raw2','adc_raw3','adc_raw4','adc_raw5','adc_raw6','adc_raw7','adc_raw8','adc_raw9'];
+const vcuExportFields=[...vcuFields,'fnd_pattern','brake_apply_ms','brake_request_ms','brake_apply_seq'];
+const vcuSamples=[];
+const vcuEvents=[];
+const faultEvents=[];
+const motorFaultTimes=[];
+const $=id=>document.getElementById(id);
+let port=null,reader=null,decoder=new TextDecoder(),partial='',demoTimer=null,serialActive=false,demoPhase=0;
+let displayPaused=false;
+let activeProtocol=null;
+const maxSamples=900;
+const chartWindowMs=60*1000;
+const brakeHighlightMs=300;
+const hiddenVcuSeries=new Set();
+function number(value){if(value===null||value===undefined||String(value).trim()==='')return null;const n=Number(value);return Number.isFinite(n)?n:null}
+function renderFnd(pattern){
+  const supported=Number.isInteger(pattern)&&pattern>=0&&pattern<=255;
+  for(const segment of $('fnd-digit').querySelectorAll('[data-bit]')){
+    segment.classList.toggle('lit',supported&&(pattern&(1<<Number(segment.dataset.bit)))!==0);
+  }
+  $('fnd-status').textContent=supported?(pattern===0?'소등':'표시 중'):'미지원';
+}
+function parseVcuLine(line){
+  const parts=line.trim().split(',');
+  if(parts[0]!=='$VCU')return null;
+  const values=parts.length-1;
+  const fieldCount=values>=vcuFields.length?vcuFields.length:values;
+  const fields=vcuFields.slice(0,fieldCount);
+  if(values<27)return null;
+  const data={};
+  data.fnd_pattern=number(parts[vcuFields.length+1]);
+  data.brake_apply_ms=number(parts[vcuFields.length+2]);
+  data.brake_request_ms=number(parts[vcuFields.length+3]);
+  data.brake_apply_seq=number(parts[vcuFields.length+4]);
+  if(data.brake_apply_ms!==null&&(!Number.isInteger(data.brake_apply_ms)
+      ||data.brake_apply_ms<0||data.brake_apply_ms>60000))return null;
+  if(data.brake_request_ms!==null&&(!Number.isInteger(data.brake_request_ms)
+      ||data.brake_request_ms<0||data.brake_request_ms>2000))return null;
+  if(data.brake_apply_seq!==null&&(!Number.isInteger(data.brake_apply_seq)
+      ||data.brake_apply_seq<0))return null;
+  for(let i=0;i<fields.length;i++){
+    if(i>=parts.length-1){data[fields[i]]=null;continue}
+    const value=number(parts[i+1]);
+    if(value===null&&!/^(adc[12]|voltage_adc|current_adc|adc_raw\d)$/.test(fields[i]))return null;
+    data[fields[i]]=value;
+  }
+  if(data.voltage_adc===undefined)data.voltage_adc=null;
+  if(data.current_adc===undefined)data.current_adc=null;
+  for(let i=0;i<10;i++)if(data[`adc_raw${i}`]===undefined)data[`adc_raw${i}`]=null;
+  if(data.turn_left===undefined)data.turn_left=null;
+  if(data.turn_right===undefined)data.turn_right=null;
+  if(!Number.isInteger(data.time_ms)||data.time_ms<0||data.time_ms>4294967295)return null;
+  for(const key of ['source','can_ready','fnr1','fnr2','emb_brake'])if(data[key]!==0&&data[key]!==1)return null;
+  for(const key of ['turn_left','turn_right'])if(data[key]!==null&&data[key]!==0&&data[key]!==1)return null;
+  for(const key of ['toggle','button','accel_raw','byte3_raw','error'])
+    if(!Number.isInteger(data[key])||data[key]<0||data[key]>255)return null;
+  // A bad ADC sample must not discard the direction and status in the same frame.
+  for(const key of ['adc1','adc2','voltage_adc','current_adc',...vcuFields.slice(-10)]){
+    const sample=data[key];
+    if(!Number.isInteger(sample)||sample<0||sample>4095)data[key]=null;
+  }
+  return data;
+}
+function selectProtocol(protocol){
+  if(activeProtocol===protocol)return;
+  activeProtocol=protocol;
+  $('sm-extra').hidden=protocol==='VCU';
+  $('vcu-view').hidden=protocol!=='VCU';
+  $('protocol').textContent=protocol==='VCU'?'Y-Driver ($VCU)':'SM ($SM)';
+  const vcu=protocol==='VCU';
+  $('voltage-label').textContent=vcu?'배터리 전압 · PA7 (pAN8) / ADC1_IN7':'배터리 전압 · ADC_VLT GPIO33';
+  // Common digital-input section: on Y-Driver, B+/B− means LNR (Left/중립/Right).
+  $('turn-title').textContent=vcu?'LNR 입력 · 좌/우회전':'LIFT UP/DN 입력';
+  $('turn-forward').textContent=vcu?'Left · B+':'UP · B+';
+  $('turn-reverse').textContent=vcu?'Right · B-':'DN · B-';
+  $('fnr-stop').textContent=vcu?'중립':'정지';
+  $('pwm2-row').hidden=!vcu;
+  if(vcu){
+    renderRelays(null);
+    renderAuxiliaryInputs(null,null);
+    $('fnr-psd').textContent='pSD: 미지원';$('fnr-psd').className='inactive';
+    $('fault-in').textContent='미지원';$('motor-fault-latched').textContent='미지원';
+    $('current-raw').textContent='펌웨어 필터 환산값';
+    $('temperature-raw').textContent='펌웨어 필터 환산값';
+  }
+}
+function vcuCard(label,value,unit=''){
+  return `<article class="card"><div class="label">${label}</div><div class="value">${value}<small>${unit}</small></div></article>`;
+}
+function setVehicleBadge(vehicle,mode){
+  const badge=$('vehicle-badge');
+  if(!vehicle){badge.textContent='수신 대기';delete badge.dataset.vehicle;return}
+  badge.textContent=`${vehicle==='VCU'?'Y-Driver(VCU)':'SM'} · ${mode??'모드 --'}`;
+  badge.dataset.vehicle=vehicle;
+}
+function renderVcu(d){
+  $('drive-mode').textContent=d.source?'CAN':'Local';
+  setVehicleBadge('VCU',d.source?'CAN':'Local');
+  $('voltage').innerHTML=`${d.voltage.toFixed(2)}<small>V</small>`;
+  $('voltage-raw').textContent=d.voltage_adc===null?'RAW ADC 미지원 (구형 펌웨어)':`RAW ADC ${d.voltage_adc} / 4095 · 51k/1k`;
+  $('current').innerHTML=`${d.current.toFixed(2)}<small>A</small>`;
+  $('current-raw').textContent=d.current_adc===null?'RAW ADC 미지원 (구형 펌웨어)':`RAW ADC ${d.current_adc} / 4095 · PA6(pAN7)`;
+  $('temperature').innerHTML=`${d.fet_temp.toFixed(1)}<small>°C</small>`;
+  $('rpm').innerHTML=`${Math.round(d.rpm_raw1)}<small>rpm M1</small>`;
+  $('bemf-raw').textContent=`M2 ${Math.round(d.rpm_raw2)} rpm`;
+  renderFnd(d.fnd_pattern);
+  const pwm1=Math.max(-100,Math.min(100,d.drive_pwm1*100));
+  $('pwm').innerHTML=`${pwm1>0?'+':''}${pwm1.toFixed(1)}<small>% M1</small>`;
+  $('pwm-marker').style.left=`${50+pwm1/2}%`;
+  const pwm2=Math.max(-100,Math.min(100,d.drive_pwm2*100));
+  $('pwm2').innerHTML=`${pwm2>0?'+':''}${pwm2.toFixed(1)}<small>% M2</small>`;
+  $('pwm-marker2').style.left=`${50+pwm2/2}%`;
+  for(const [key,raw] of [['adc1',d.adc1],['adc2',d.adc2]]){
+    const level=Math.max(0,Math.min(4095,raw));
+    $(`${key}-bar`).style.width=`${level/4095*100}%`;
+    $(key).textContent=raw===null?'-- / 4095':`${level} / 4095`;
+  }
+  renderInputToggle('fnr','FNR',d.fnr1,d.fnr2,{forward:'전진',stop:'중립',reverse:'후진'});
+  if(d.turn_left===null){
+    delete $('turn-toggle').dataset.position;
+    $('turn-state').textContent='미지원';$('turn-state').className='inactive';
+    $('turn-bp').textContent='--';$('turn-bm').textContent='--';
+    $('turn-bp').className='inactive';$('turn-bm').className='inactive';
+  }else{
+    renderInputToggle('turn','LNR',d.turn_left,d.turn_right,{forward:'Left',stop:'중립',reverse:'Right'});
+    digital('turn-bp',d.turn_left,'ON');
+    digital('turn-bm',d.turn_right,'ON');
+  }
+  $('emb').textContent=d.emb_brake?'체결':'해제';
+  $('emb').className=d.emb_brake?'relay':'active';
+  $('emb-level').textContent=`emb_brake: ${d.emb_brake} (1=체결)`;
+  $('emb-delay').textContent=d.source&&d.accel_raw?
+    `브레이크 지연: ${Math.min(1275,Math.max(50,d.accel_raw*5))} ms (CAN)`:'브레이크 지연: 모델 기본값';
+  const emergency=(d.button&0x80)!==0;
+  $('emergency').textContent=emergency?'비상정지 · 재부팅 필요':'정상';
+  $('emergency-card').classList.toggle('drive-blocked',emergency);
+  $('vcu-common').innerHTML=[
+    vcuCard('모터 온도',d.motor_temp.toFixed(0),'°C'),
+    vcuCard('오류 코드',d.error)
+  ].join('');
+  for(const motor of [1,2]){
+    $(`vcu-motor${motor}`).innerHTML=[
+      vcuCard('CAN 명령',d[`can_cmd${motor}`]),
+      vcuCard('목표 PWM',(d[`target_pwm${motor}`]*100).toFixed(1),'%'),
+      vcuCard('출력 PWM',(d[`drive_pwm${motor}`]*100).toFixed(1),'%'),
+      vcuCard('원시 RPM',d[`rpm_raw${motor}`].toFixed(1),'rpm'),
+      vcuCard('관측 RPM',d[`rpm_obs${motor}`].toFixed(1),'rpm')
+    ].join('');
+  }
+  const hex=value=>'0x'+value.toString(16).padStart(2,'0').toUpperCase();
+  $('vcu-status').innerHTML=[
+    vcuCard('CAN 상태',d.can_ready?'READY':d.source?'TIMEOUT':'미연결'),
+    vcuCard('VR1 필터',d.adc1??'--'),vcuCard('VR2 필터',d.adc2??'--'),
+    vcuCard('DC 전압 ADC',d.voltage_adc===null?'미지원':d.voltage_adc,'raw'),
+    vcuCard('전류 ADC',d.current_adc===null?'미지원':d.current_adc,'raw'),
+    vcuCard('ADC RAW 0~9',
+      d.adc_raw0===null?'미지원':[...Array(10)].map((_,i)=>d[`adc_raw${i}`]).join(',')),
+    vcuCard('Toggle',hex(d.toggle)),vcuCard('Button',hex(d.button)),
+    vcuCard('CAN byte2',d.accel_raw),vcuCard('CAN byte3',d.byte3_raw),
+    vcuCard('Brake request',d.brake_request_ms??'--','ms'),
+    vcuCard('Brake measured',d.brake_apply_ms??'--','ms'),
+    vcuCard('Brake sequence',d.brake_apply_seq??'--')
+  ].join('');
+  drawVcuCharts();
+}
+function drawVcuCharts(force=false){
+  if(activeProtocol!=='VCU'||(displayPaused&&!force))return;
+  const end=vcuSamples[vcuSamples.length-1]?.receivedAt??0;
+  const timeline={start:end-chartWindowMs,end,brakeStarts:[],faults:[]};
+  const visible=vcuSamples.filter(sample=>sample.receivedAt>=timeline.start);
+  drawChart('vcu-drive-chart',[
+    {id:'m1-can',key:'can_cmd1',scale:0.1,color:'#60a5fa',dashed:true},
+    {id:'m1-target',key:'target_pwm1',scale:100,color:'#0057b8'},
+    {id:'m1-rpm',key:'rpm_raw1',scale:1/36,color:'#7850a8'},
+    {id:'m2-can',key:'can_cmd2',scale:0.1,color:'#fb7185',dashed:true},
+    {id:'m2-target',key:'target_pwm2',scale:100,color:'#b42318'},
+    {id:'m2-rpm',key:'rpm_raw2',scale:1/36,color:'#c27000'},
+    {id:'brake',key:'emb_brake',transform:()=>0,stateColors:{1:'#dc2626',0:'#16a34a'},stateIds:{1:'brake-on',0:'brake-off'},lineWidth:5}
+  ].filter(s=>!hiddenVcuSeries.has(s.id)),-100,100,visible,timeline);
+  const current={id:'current',key:'current',color:'#6d28a3',max:200};
+  drawChart('vcu-sensor-chart',[
+    {id:'voltage',key:'voltage',color:'#b45309'},current,
+    {id:'fet-temp',key:'fet_temp',color:'#374151'},{id:'motor-temp',key:'motor_temp',color:'#0086a8'}
+  ].filter(s=>!hiddenVcuSeries.has(s.id)),0,100,visible,timeline,false,
+    hiddenVcuSeries.has('current')?null:current);
+  drawVcuEventOverlay(visible,timeline);
+  drawVcuTimeAxis();
+}
+function drawVcuEventOverlay(samples,timeline){
+  const panel=$('vcu-chart-panel'),top=$('vcu-drive-chart'),bottom=$('vcu-sensor-chart'),canvas=$('vcu-event-overlay');
+  const panelRect=panel.getBoundingClientRect(),topRect=top.getBoundingClientRect(),bottomRect=bottom.getBoundingClientRect();
+  if(!panelRect.width||!topRect.height||!bottomRect.height)return;
+  const ratio=window.devicePixelRatio||1;
+  const overlayTop=topRect.top-panelRect.top,overlayHeight=bottomRect.bottom-topRect.top;
+  canvas.style.left='0px';canvas.style.top=`${overlayTop}px`;
+  canvas.style.width=`${panelRect.width}px`;canvas.style.height=`${overlayHeight}px`;
+  canvas.width=Math.round(panelRect.width*ratio);canvas.height=Math.round(overlayHeight*ratio);
+  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,panelRect.width,overlayHeight);
+  const plotLeft=topRect.left-panelRect.left+38,plotWidth=topRect.width-38-46;
+  const xAt=time=>plotLeft+(time-timeline.start)*plotWidth/chartWindowMs;
+  const driveZeroY=8+(topRect.height-16)/2;
+  for(let i=1;i<samples.length;i++){
+    const previous=samples[i-1],current=samples[i];
+    if(previous.emb_brake===null||current.emb_brake===null||previous.emb_brake===current.emb_brake)continue;
+    const stateId=current.emb_brake?'brake-on':'brake-off';
+    if(hiddenVcuSeries.has(stateId))continue;
+    const x=xAt(current.receivedAt);
+    ctx.save();ctx.setLineDash([6,5]);ctx.lineWidth=2;
+    ctx.strokeStyle=current.emb_brake?'#dc2626':'#16a34a';
+    ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,overlayHeight);ctx.stroke();ctx.restore();
+    if(current.emb_brake&&Number.isFinite(current.brake_apply_ms)&&current.brake_apply_ms>0
+        &&!hiddenVcuSeries.has('source-zero')&&!hiddenVcuSeries.has('brake-on')){
+      const elapsedMs=current.brake_apply_ms;
+      const zeroX=x-elapsedMs*plotWidth/chartWindowMs;
+      if(zeroX<=x){
+        const dimensionY=driveZeroY-20;
+        ctx.save();ctx.strokeStyle='#7c2d12';ctx.fillStyle='#7c2d12';ctx.lineWidth=1.5;ctx.setLineDash([]);
+        ctx.beginPath();ctx.moveTo(zeroX,dimensionY);ctx.lineTo(x,dimensionY);
+        ctx.moveTo(zeroX,dimensionY-4);ctx.lineTo(zeroX,dimensionY+4);
+        ctx.moveTo(x,dimensionY-4);ctx.lineTo(x,dimensionY+4);ctx.stroke();
+        ctx.font='700 12px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';
+        const requestText=Number.isFinite(current.brake_request_ms)&&current.brake_request_ms>0
+          ?` (요청 ${current.brake_request_ms} ms)`:' (요청 미확인)';
+        const label=`${elapsedMs} ms${requestText}`,labelX=(zeroX+x)/2;
+        const width=ctx.measureText(label).width+8;
+        ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(labelX-width/2,dimensionY-17,width,15);
+        ctx.fillStyle='#7c2d12';ctx.fillText(label,labelX,dimensionY-2);ctx.restore();
+      }
+    }
+  }
+}
+function drawVcuTimeAxis(){
+  const canvas=$('vcu-time-axis'),rect=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;
+  if(!rect.width||!rect.height)return;
+  canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);
+  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);
+  const left=38,right=rect.width-46;
+  ctx.clearRect(0,0,rect.width,rect.height);ctx.font='10px system-ui';ctx.fillStyle='#334155';
+  ctx.strokeStyle='#94a3b8';ctx.beginPath();ctx.moveTo(left,1);ctx.lineTo(right,1);ctx.stroke();
+  [60000,45000,30000,15000,0].forEach((elapsed,i)=>{
+    const x=left+(right-left)*i/4;
+    ctx.textAlign=i===0?'left':i===4?'right':'center';
+    ctx.fillText(`${elapsed} ms`,x,17);
+  });
+}
+function addVcuEvent(line){
+  vcuEvents.push(line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').trim());
+  if(vcuEvents.length>20)vcuEvents.shift();
+  $('vcu-log').textContent=vcuEvents.slice().reverse().join('\n');
+}
+function parseLine(line){
+  const text=line.trim();
+  if(!text)return null;
+  let raw;
+  if(text.startsWith('$SM,')){
+    const parts=text.split(',');
+    if(parts.length<fields.length-11||parts.length>fields.length+1)return null;
+    raw=Object.fromEntries(fields.map((key,index)=>[key,parts[index+1]?.trim()]));
+  }else if(text.startsWith('{')){
+    try{raw=JSON.parse(text)}catch{return null}
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+  }else return null;
+  const d={};
+  for(const key of fields)d[key]=number(raw[key]);
+  if(fields.filter(key=>!['voltage_v','temp_c','rpm','psd_level','ioo_output_mask','ioi_input_mask','brake_delay_ms','vr1_filtered','vr2_filtered','emergency_latched','drive_mode','fault_in_level','motor_fault_latched','ramp_zero_ms','pwm_ramp_percent'].includes(key)).some(key=>d[key]===null))return null;
+  if(d.drive_mode!==null&&![0,1,2].includes(d.drive_mode))return null;
+  if(d.emergency_latched!==null&&d.emergency_latched!==0&&d.emergency_latched!==1)return null;
+  for(const key of ['fault_in_level','motor_fault_latched']){
+    if(d[key]!==null&&d[key]!==0&&d[key]!==1)return null;
+  }
+  for(const key of ['ioo_output_mask','ioi_input_mask','brake_delay_ms','vr1_filtered','vr2_filtered']){
+    const max=key==='brake_delay_ms'?4294967295:(key==='vr1_filtered'||key==='vr2_filtered'?4095:255);
+    if(d[key]!==null&&(!Number.isInteger(d[key])||d[key]<0||d[key]>max))return null;
+    if(d[key]===null&&raw[key]!==undefined&&raw[key]!==null&&String(raw[key]).trim()!=='')return null;
+  }
+  if(d.psd_level!==null&&d.psd_level!==0&&d.psd_level!==1)return null;
+  if(d.psd_level===null&&raw.psd_level!==undefined&&raw.psd_level!==null&&String(raw.psd_level).trim()!=='')return null;
+  for(const key of ['voltage_v','temp_c','rpm']){
+    if(d[key]===null&&raw[key]!==undefined&&raw[key]!==null&&String(raw[key]).trim()!=='')return null;
+  }
+  for(const key of ['fnr_a_plus','fnr_a_minus','turn_b_plus','turn_b_minus','emb_relay']){
+    if(d[key]!==0&&d[key]!==1)return null;
+  }
+  for(const key of ['adc_vr1_raw','adc_vr2_raw','adc_vlt_raw','adc_shunt_raw','adc_ft_raw','adc_bemf_raw']){
+    if(d[key]<0||d[key]>4095)return null;
+  }
+  if(d.pwm_percent < -100 || d.pwm_percent > 100)return null;
+  return d;
+}
+function appendLog(text){
+  $('log').textContent=text.trim().replace(/[\r\n]+/g,' ');
+}
+function digital(id,value,label,kind='active'){
+  const el=$(id);
+  el.textContent=value?label:'OFF';
+  el.className=value?(kind==='relay'?'relay':'active'):'inactive';
+}
+function renderInputToggle(prefix,title,plus,minus,labels){
+  const position=plus===minus?'stop':plus?'forward':'reverse';
+  const label=labels[position];
+  $(`${prefix}-toggle`).dataset.position=position;
+  $(`${prefix}-toggle`).setAttribute('aria-label',`${title} 입력: ${label}`);
+  for(const name of ['forward','stop','reverse'])$(`${prefix}-${name}`).classList.toggle('selected',name===position);
+  $(`${prefix}-state`).textContent=label;
+  $(`${prefix}-state`).className=position==='stop'?'relay':'active';
+}
+function renderRelays(mask,waiting=false){
+  for(let index=0;index<5;index++){
+    const row=$(`relay-x${index+1}`);
+    const on=mask===null?null:(mask&(1<<(index+3)))!==0;
+    row.dataset.state=on===null?'unknown':on?'on':'off';
+    row.querySelector('strong').textContent=on===null?(waiting?'--':'미지원'):on?'ON':'OFF';
+  }
+}
+function renderAuxiliaryInputs(inputs,outputs,waiting=false){
+  ['cast-up-limit','cast-dn-limit','d-plus-input','d-minus-input'].forEach((id,index)=>{
+    const row=$(id),active=inputs===null?null:(inputs&(1<<(index+4)))===0;
+    row.dataset.state=active===null?'unknown':active?'on':'off';
+    row.querySelector('strong').textContent=active===null?(waiting?'--':'미지원'):
+      index<2?(active?'LOW · 차단':'HIGH · 허용'):(active?'LOW · ON':'HIGH · OFF');
+  });
+  const names={0:'STOP',8:'LIFT_UP',16:'LIFT_DN',72:'CAST_UP',136:'CAST_DN'};
+  $('auxiliary-state').textContent=`출력 조합: ${outputs===null?(waiting?'--':'미지원'):(names[outputs&248]??'기타 조합')}`+
+    (inputs!==null&&(inputs&0x0c)===0?' · B 동시 입력: 정지':'');
+}
+function acceptRemoteLine(line){
+  const [,kind,mac,hex,button,state,timestamp]=line.split(',');
+  if((kind==='RX'||kind==='TX')&&(button===undefined||!/^(?:[0-9a-f]{2})*$/i.test(hex)))return false;
+  const formatHex=value=>value.match(/.{2}/g)?.join(' ')??'';
+  if(kind==='READY'){
+    $('remote-ready').textContent=`STA ${mac} · 시작 채널 ${hex}`;
+  }else if(kind==='RX'){
+    const decoded=button===''?'버튼 형식 미확인':
+      `버튼 ${button} · ${state==='1'?'누름':'해제'} · 송신 시각 ${timestamp} ms`;
+    $('remote-rx').textContent=`${mac} · ${hex.length/2} bytes\n${decoded}\n${formatHex(hex)}`;
+  }else if(kind==='TX'){
+    $('remote-tx').textContent=`${mac} · ${hex.length/2} bytes · ${button}\n${formatHex(hex)}`;
+  }else if(kind==='TX_RESULT'){
+    if(hex!=='OK'&&hex!=='FAIL')return false;
+    $('remote-result').textContent=`${mac?mac+' · ':''}${hex==='OK'?'전송 성공':'전송 실패'}`;
+  }else{
+    return false;
+  }
+  return true;
+}
+function acceptFaultLine(line){
+  const clean=line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').trim();
+  const categories=[
+    [/DC-link voltage sample failed/i,'DC-Link ADC'],
+    [/EMR emergency stop latched/i,'비상정지'],
+    [/motor fault:|fault input active after startup reset|fault latch did not clear|fault reasserted/i,'모터 보호'],
+    [/brownout detector|ESP_RST_BROWNOUT/i,'전원 저전압'],
+    [/control (?:update failed|stopped)|CAN (?:receive failed|control failed)/i,'제어 오류'],
+  ];
+  const category=categories.find(([pattern])=>pattern.test(clean));
+  if(!category)return false;
+  faultEvents.push(`[${category[1]}] ${clean}`);
+  if(faultEvents.length>20)faultEvents.shift();
+  $('fault-log').textContent=faultEvents.slice().reverse().join('\n');
+  if(/motor fault:/i.test(clean)){
+    motorFaultTimes.push(performance.now());
+    if(motorFaultTimes.length>20)motorFaultTimes.shift();
+    drawCharts();
+  }
+  return true;
+}
+function acceptLine(line){
+  line=line.trim();
+  if(line.startsWith('$VER,')){
+    const parts=line.split(',');
+    if(parts.length<3)return false;
+    $('fw-version').textContent=`FW ${parts[1]} · v${parts[2]}${parts[3]?' · '+parts.slice(3).join(',').trim():''}`;
+    appendLog(line);
+    return true;
+  }
+  if(line.startsWith('$RESET,')){
+    addVcuEvent(`MCU 재시작: ${line}`);
+    appendLog(line);
+    return true;
+  }
+  if(line.startsWith('$VCU,')){
+    const data=parseVcuLine(line);
+    if(!data)return false;
+    selectProtocol('VCU');
+    data.receivedAt=performance.now();
+    vcuSamples.push(data);
+    if(vcuSamples.length>maxSamples)vcuSamples.shift();
+    if(!displayPaused)renderVcu(data);
+    $('count').textContent=`${vcuSamples.length} samples`;
+    $('save').disabled=false;
+    $('dot').className='dot on';
+    $('status').textContent=`수신 중 · 기기 시간 ${data.time_ms} ms · 115200 baud`;
+    appendLog(line);
+    return true;
+  }
+  if(line.startsWith('$RC,'))return acceptRemoteLine(line.trim());
+  const data=parseLine(line);
+  if(!data){
+    if(activeProtocol==='VCU'&&line){addVcuEvent(line);appendLog(line);return true}
+    return acceptFaultLine(line);
+  }
+  selectProtocol('SM');
+  data.receivedAt=performance.now();
+  samples.push(data);
+  if(samples.length>maxSamples)samples.shift();
+  if(!displayPaused)render(data);
+  $('count').textContent=`${samples.length} samples`;
+  $('save').disabled=false;
+  $('dot').className='dot on';
+  $('status').textContent=`수신 중 · 기기 시간 ${data.time_ms} ms · 115200 baud`;
+  appendLog(line.trim());
+  return true;
+}
+function render(d){
+  $('voltage').innerHTML=d.voltage_v===null?'--<small>V</small>':`${d.voltage_v.toFixed(3)}<small>V</small>`;
+  $('current').innerHTML=`${d.current_a.toFixed(2)}<small>A</small>`;
+  $('temperature').innerHTML=d.temp_c===null?'--<small>°C</small>':`${d.temp_c.toFixed(1)}<small>°C</small>`;
+  $('rpm').innerHTML=d.rpm===null?'--<small>rpm</small>':`${Math.round(d.rpm)}<small>rpm</small>`;
+  $('pwm').innerHTML=`${d.pwm_percent>0?'+':''}${d.pwm_percent.toFixed(1)}<small>%</small>`;
+  $('pwm-marker').style.left=`${50+d.pwm_percent/2}%`;
+  for(const [key,filtered,raw] of [['adc1',d.vr1_filtered,d.adc_vr1_raw],['adc2',d.vr2_filtered,d.adc_vr2_raw]]){
+    const level=filtered??raw;
+    $(`${key}-bar`).style.width=`${level/4095*100}%`;
+    $(key).textContent=`${level} / 4095${filtered===null?' (RAW)':''}`;
+  }
+  $('voltage-raw').textContent=`ADC ${d.adc_vlt_raw} / 4095`;
+  $('current-raw').textContent=`ADC ${d.adc_shunt_raw} / 4095`;
+  $('temperature-raw').textContent=`ADC ${d.adc_ft_raw} / 4095`;
+  $('bemf-raw').textContent=`ADC ${d.adc_bemf_raw} / 4095`;
+  renderFnd(null);
+  renderInputToggle('fnr','FNR',d.fnr_a_plus,d.fnr_a_minus,{forward:'전진',stop:'정지',reverse:'후진'});
+  renderInputToggle('turn','LIFT UP/DN',d.turn_b_plus,d.turn_b_minus,{forward:'UP',stop:'중립',reverse:'DN'});
+  digital('turn-bp',d.turn_b_plus,'ON');
+  digital('turn-bm',d.turn_b_minus,'ON');
+  $('emb').textContent=d.emb_relay?'해제':'체결';
+  $('emb').className=d.emb_relay?'active':'relay';
+  $('emb-level').textContent=`출력: ${d.emb_relay} (${d.emb_relay?'HIGH':'LOW'})`;
+  $('emb-delay').textContent=d.brake_delay_ms===null?'브레이크 지연: 미지원':`브레이크 지연: ${d.brake_delay_ms} ms`;
+  $('emergency-card').classList.toggle('drive-blocked',d.emergency_latched===1);
+  $('drive-mode').textContent=['감지 중','Local','CAN'][d.drive_mode]??'미지원';
+  setVehicleBadge('SM',['감지 중','Local','CAN'][d.drive_mode]??null);
+  $('fault-in').textContent=d.fault_in_level===0?'LOW · 활성':d.fault_in_level===1?'HIGH · 비활성':'미지원';
+  $('motor-fault-latched').textContent=d.motor_fault_latched===1?'설정 · 래치됨':d.motor_fault_latched===0?'해제':'미지원';
+  $('emergency').textContent=d.emergency_latched===1?'비상정지 · 재부팅 필요':d.emergency_latched===0?'정상':'미지원';
+  $('fnr-card').classList.toggle('drive-blocked',d.psd_level===0);
+  $('fnr-psd').textContent=d.psd_level===null?'pSD: 미지원':`pSD: ${d.psd_level} (${d.psd_level?'HIGH · 허용':'LOW · 차단'})`;
+  $('fnr-psd').className=d.psd_level===null?'inactive':d.psd_level?'active':'';
+  renderRelays(d.ioo_output_mask);
+  renderAuxiliaryInputs(d.ioi_input_mask,d.ioo_output_mask);
+  drawCharts();
+}
+function drawChart(id,series,low,high,samples,timeline,showBrake=false,rightAxis=null){
+  const canvas=$(id),rect=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;
+  if(!rect.width||!rect.height)return;
+  canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);
+  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);
+  const w=rect.width,h=rect.height,pad={l:38,r:46,t:8,b:8},pw=w-pad.l-pad.r,ph=h-pad.t-pad.b;
+  ctx.clearRect(0,0,w,h);ctx.font='10px system-ui';ctx.lineWidth=1;
+  for(let i=0;i<5;i++){
+    const y=pad.t+ph*i/4;ctx.strokeStyle='#c5d2df';ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(w-pad.r,y);ctx.stroke();
+    ctx.fillStyle='#000';ctx.textAlign='right';ctx.fillText((high-(high-low)*i/4).toFixed(0),pad.l-5,y+3);
+    if(rightAxis){
+      ctx.fillStyle=rightAxis.color;ctx.textAlign='left';
+      ctx.fillText(`${rightAxis.max*(1-i/4)} A`,w-pad.r+5,y+3);
+    }
+  }
+  const xAt=time=>pad.l+(time-timeline.start)*pw/chartWindowMs;
+  if(showBrake){
+    ctx.fillStyle='rgba(250,204,21,0.55)';
+    for(const zeroAt of timeline.brakeStarts){
+      const x0=xAt(Math.max(timeline.start,zeroAt));
+      const x1=xAt(Math.min(timeline.end,zeroAt+brakeHighlightMs));
+      ctx.fillRect(x0,pad.t,x1-x0,ph);
+    }
+  }
+  if(showBrake&&samples.length){
+    const y=pad.t+high/(high-low)*ph;
+    ctx.lineWidth=5;
+    if(samples.length===1){
+      const x=xAt(samples[0].receivedAt);
+      ctx.strokeStyle=samples[0].emb_relay?'#087a3e':'#c62828';
+      ctx.beginPath();ctx.moveTo(x-2,y);ctx.lineTo(x,y);ctx.stroke();
+    }else{
+      for(let i=1;i<samples.length;i++){
+        const previous=samples[i-1],current=samples[i];
+        const x0=xAt(previous.receivedAt);
+        const x1=xAt(current.receivedAt);
+        ctx.strokeStyle=previous.emb_relay?'#087a3e':'#c62828';
+        ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();
+      }
+    }
+  }
+  if(rightAxis){ctx.save();ctx.beginPath();ctx.rect(pad.l,pad.t,pw,ph);ctx.clip();}
+  series.forEach(s=>{
+    if(s.dashed&&!samples.some(d=>d[s.key]!==null))return;
+    if(s.stateColors){
+      ctx.lineWidth=s.lineWidth??5;ctx.lineCap='butt';ctx.lineJoin='miter';
+      for(let i=1;i<samples.length;i++){
+        const previous=samples[i-1],current=samples[i];
+        const previousRaw=previous[s.key],currentRaw=current[s.key];
+        if(previousRaw===null||currentRaw===null)continue;
+        const previousValue=s.transform(previousRaw,previous);
+        const x0=xAt(previous.receivedAt),x1=xAt(current.receivedAt);
+        const y0=pad.t+(high-previousValue)/(high-low)*ph;
+        if(!s.stateIds||!hiddenVcuSeries.has(s.stateIds[previousRaw])){
+          ctx.strokeStyle=s.stateColors[previousRaw];ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y0);ctx.stroke();
+        }
+      }
+      return;
+    }
+    if(s.dashed)ctx.setLineDash([5,4]);
+    ctx.strokeStyle=s.color;ctx.lineWidth=s.lineWidth??1.8;ctx.beginPath();
+    samples.forEach((d,i)=>{
+      const raw=d[s.key];
+      const value=raw===null?null:(s.transform?s.transform(raw,d):raw*(s.scale??1)),x=xAt(d.receivedAt);
+      if(value===null)return;
+      const seriesHigh=s.max??high;
+      const y=pad.t+(seriesHigh-value)/(seriesHigh-low)*ph;
+      if(i===0||samples[i-1][s.key]===null)ctx.moveTo(x,y);
+      else if(s.stepped){
+        const previousRaw=samples[i-1][s.key];
+        const previousValue=s.transform?s.transform(previousRaw,samples[i-1]):previousRaw*(s.scale??1);
+        const previousY=pad.t+(seriesHigh-previousValue)/(seriesHigh-low)*ph;
+        ctx.lineTo(x,previousY);ctx.lineTo(x,y);
+      }else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    if(s.dashed)ctx.setLineDash([]);
+  });
+  if(rightAxis)ctx.restore();
+  if(id==='vcu-drive-chart'&&!hiddenVcuSeries.has('source-zero')){
+    const zeroY=pad.t+(high-0)/(high-low)*ph;
+    ctx.strokeStyle='#111827';ctx.lineWidth=3;ctx.setLineDash([]);
+    for(let i=1;i<samples.length;i++){
+      const previous=samples[i-1],current=samples[i];
+      const previousZero=previous.can_cmd1===0&&previous.can_cmd2===0;
+      const currentZero=current.can_cmd1===0&&current.can_cmd2===0;
+      if(previousZero||!currentZero)continue;
+      const x=xAt(current.receivedAt);
+      ctx.beginPath();ctx.moveTo(x,zeroY-14);ctx.lineTo(x,zeroY+14);ctx.stroke();
+    }
+  }
+  for(const time of timeline.faults){
+    const x=xAt(time);
+    ctx.strokeStyle='#b91c1c';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,pad.t+ph);ctx.stroke();
+  }
+  if(timeline.faults.length){
+    const x=xAt(timeline.faults[timeline.faults.length-1]);
+    ctx.fillStyle='#b91c1c';ctx.textAlign=x>w-pad.r-40?'right':'left';
+    ctx.fillText('FAULT',x+(ctx.textAlign==='right'?-4:4),pad.t+11);
+  }
+}
+function drawTimeAxis(){
+  const canvas=$('time-axis'),rect=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;
+  if(!rect.width||!rect.height)return;
+  canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);
+  const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);
+  const left=38,right=rect.width-46;
+  ctx.clearRect(0,0,rect.width,rect.height);ctx.font='10px system-ui';ctx.fillStyle='#000';
+  ['-1:00','-0:45','-0:30','-0:15','최신'].forEach((label,i)=>{
+    ctx.textAlign=i===0?'left':i===4?'right':'center';
+    ctx.fillText(label,left+(right-left)*i/4,rect.height-3);
+  });
+}
+function drawCharts(){
+  if(displayPaused)return;
+  const end=Math.max(samples[samples.length-1]?.receivedAt??0,motorFaultTimes[motorFaultTimes.length-1]??0);
+  const start=end-chartWindowMs;
+  const brakeStarts=[];
+  let lastRampZero=0;
+  for(const sample of samples){
+    const zeroMs=sample.ramp_zero_ms;
+    if(zeroMs>0&&zeroMs!==lastRampZero){
+      const age=(sample.time_ms-zeroMs)>>>0;
+      const zeroAt=sample.receivedAt-age;
+      if(zeroAt<=end&&zeroAt+brakeHighlightMs>start)brakeStarts.push(zeroAt);
+    }
+    lastRampZero=zeroMs;
+  }
+  const timeline={start,end,brakeStarts,faults:motorFaultTimes.filter(time=>time>=start)};
+  const chartSamples=samples.filter(sample=>sample.receivedAt>=start);
+  drawChart('drive-chart',[
+    {key:'pwm_percent',scale:1,color:'#0057b8'},
+    {key:'pwm_ramp_percent',color:'#0086a8',dashed:true},
+    {key:'rpm',scale:1/36,color:'#7850a8'}
+  ],-100,100,chartSamples,timeline,true);
+  const current={key:'current_a',color:'#6d28a3',max:200};
+  drawChart('sensor-chart',[
+    {key:'voltage_v',color:'#b45309'},
+    current,
+    {key:'temp_c',color:'#374151'}
+  ],0,100,chartSamples,timeline,false,current);
+  drawTimeAxis();
+}
+function consumeText(text){
+  partial+=text;
+  const lines=partial.split(/\r?\n/);partial=lines.pop()||'';
+  if(partial.length>4096){appendLog('수신 행이 너무 길어 폐기했습니다.');partial='';return}
+  for(const line of lines){if(!acceptLine(line)&&line.trim())appendLog(`무시: ${line.trim()}`)}
+}
+async function disconnect(){
+  serialActive=false;
+  if(reader){try{await reader.cancel()}catch(error){appendLog(`읽기 종료 오류: ${error.message}`)}}
+}
+async function readSerial(){
+  try{
+    while(serialActive&&port?.readable){
+      reader=port.readable.getReader();
+      try{
+        while(serialActive){
+          const {value,done}=await reader.read();
+          if(done)break;
+          if(value)consumeText(decoder.decode(value,{stream:true}));
+        }
+      }finally{reader.releaseLock();reader=null}
+      break;
+    }
+  }catch(error){appendLog(`시리얼 오류: ${error.message}`)}
+  if(port){
+    try{await port.close()}catch(error){appendLog(`포트 닫기 오류: ${error.message}`)}
+    port=null;
+  }
+  if(!demoTimer){$('dot').className='dot';$('status').textContent='연결 대기 중';}
+  $('connect').textContent='시리얼 연결';
+}
+async function connectSerial(){
+  if(serialActive){await disconnect();return}
+  if(!('serial'in navigator)){ $('status').textContent='Web Serial 미지원: Chrome/Edge에서 열어 주세요.';return}
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});
+    stopDemo();
+    decoder=new TextDecoder();partial='';serialActive=true;
+    $('connect').textContent='연결 해제';$('dot').className='dot on';
+    $('status').textContent='시리얼 연결됨 · telemetry 대기 중';
+    readSerial();
+  }catch(error){
+    port=null;$('status').textContent=`연결 실패 · ${error.message}`;
+    $('dot').className='dot fault';
+  }
+}
+function stopDemo(){
+  if(demoTimer){
+    clearInterval(demoTimer);demoTimer=null;$('demo').textContent='데모 실행';
+    $('demo-protocol').disabled=false;
+    $('status').textContent='데모 정지 · 시리얼 연결 대기 중';
+    $('dot').className='dot';
+  }
+}
+function startDemo(){
+  if(serialActive)return;
+  stopDemo();demoPhase=0;$('demo').textContent='데모 중지';$('dot').className='dot on';
+  const demoProtocol=$('demo-protocol').value;
+  $('demo-protocol').disabled=true;
+  demoTimer=setInterval(()=>{
+    demoPhase+=0.1;
+    if(demoProtocol==='VCU'){
+      const m1=Math.sin(demoPhase),m2=Math.cos(demoPhase*.7);
+      const vcu={
+        time_ms:Math.round(demoPhase*1000),source:1,can_ready:1,adc1:2048,adc2:2100,
+        fnr1:0,fnr2:0,toggle:0,button:0,accel_raw:60,byte3_raw:0,
+        can_cmd1:Math.round(m1*700),can_cmd2:Math.round(m2*700),
+        target_pwm1:m1*.7,target_pwm2:m2*.7,drive_pwm1:m1*.65,drive_pwm2:m2*.65,
+        rpm_raw1:m1*2100,rpm_raw2:m2*2100,rpm_obs1:m1*2000,rpm_obs2:m2*2000,
+        fet_temp:35,motor_temp:32,voltage:48,current:Math.abs(m1)*10,
+        emb_brake:Math.abs(m1)<.1?1:0,error:0,turn_left:0,turn_right:0,voltage_adc:1146,current_adc:1938
+      };
+      acceptLine('$VCU,'+vcuFields.map(key=>vcu[key]).join(','));
+      return;
+    }
+    const pwm=55*Math.sin(demoPhase);
+    const auxiliaryMask=[0,0x08,0x10,0x48,0x88][Math.floor(demoPhase/2)%5];
+    const liftUp=auxiliaryMask===0x08,liftDown=auxiliaryMask===0x10;
+    const inputMask=auxiliaryMask===0?0xcf:0xff;
+    const sample={
+      time_ms:Math.round(demoPhase*1000),
+      adc_vr1_raw:Math.round(2048+1500*Math.sin(demoPhase)),
+      adc_vr2_raw:Math.round(2100+1300*Math.cos(demoPhase*.6)),
+      fnr_a_plus:pwm>2?1:0,fnr_a_minus:pwm< -2?1:0,
+      turn_b_plus:liftUp?1:0,
+      turn_b_minus:liftDown?1:0,
+      emb_relay:Math.abs(pwm)>=2?1:0,pwm_percent:pwm,psd_level:Math.abs(pwm)>2?1:0,
+      ioo_output_mask:(Math.abs(pwm)>=2?4:0)|auxiliaryMask,
+      brake_delay_ms:300,
+      ioi_input_mask:inputMask&(pwm>2?0xfe:pwm< -2?0xfd:0xff)&
+        (liftUp?0xfb:liftDown?0xf7:0xff),
+      adc_vlt_raw:Math.round(2200+30*Math.sin(demoPhase*.2)),
+      voltage_v:48+0.4*Math.sin(demoPhase*.2),
+      adc_shunt_raw:Math.round(450+350*Math.abs(Math.sin(demoPhase))),
+      current_a:Math.abs(pwm)*.12,
+      adc_ft_raw:Math.round(1800+100*Math.sin(demoPhase*.1)),
+      temp_c:26+2*Math.sin(demoPhase*.1),
+      adc_bemf_raw:Math.round(2048+280*Math.sin(demoPhase)),
+      rpm:Math.round(pwm*22),
+      vr1_filtered:Math.round(2048+1500*Math.sin(demoPhase)),
+      vr2_filtered:Math.round(2100+1300*Math.cos(demoPhase*.6))
+    };
+    const line='$SM,'+fields.map(key=>sample[key]===null?'':sample[key]).join(',');
+    acceptLine(line);
+  },100);
+}
+function saveCsv(){
+  const selected=activeProtocol==='VCU'?vcuSamples:samples;
+  const columns=activeProtocol==='VCU'?vcuExportFields:fields;
+  if(!selected.length)return;
+  const header=columns.join(',');
+  const rows=selected.map(d=>columns.map(k=>d[k]===null?'':d[k]).join(','));
+  const blob=new Blob(['\ufeff'+header+'\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+  link.download=`motor_driver_${activeProtocol}_${new Date().toISOString().replace(/[:.]/g,'-')}.csv`;
+  link.click();URL.revokeObjectURL(link.href);
+}
+function setDisplayPaused(paused){
+  displayPaused=paused;
+  $('pause').textContent=paused?'화면 재개':'일시정지';
+  $('pause').setAttribute('aria-pressed',String(paused));
+  if(!paused){
+    if(activeProtocol==='VCU'){
+      const latest=vcuSamples[vcuSamples.length-1];
+      if(latest)renderVcu(latest);else drawVcuCharts();
+    }else{
+      const latest=samples[samples.length-1];
+      if(latest)render(latest);else drawCharts();
+    }
+  }
+}
+function clearFaultLog(){
+  faultEvents.length=0;
+  $('fault-log').textContent='수신된 보호·정지 로그 없음';
+}
+function clearData(){
+  clearFaultLog();
+  setVehicleBadge(null);
+  $('fw-version').textContent='';
+  vcuSamples.length=0;vcuEvents.length=0;
+  $('vcu-log').textContent='진단 데이터 수신 대기';
+  for(const id of ['vcu-common','vcu-motor1','vcu-motor2','vcu-status'])$(id).textContent='';
+  motorFaultTimes.length=0;
+  $('fault-in').textContent='--';
+  $('motor-fault-latched').textContent='--';
+  $('remote-ready').textContent='진단 데이터 수신 대기';
+  for(const id of ['remote-rx','remote-tx','remote-result'])$(id).textContent='--';
+  samples.length=0;$('log').textContent='';$('count').textContent='';$('save').disabled=true;
+  $('voltage-label').textContent=activeProtocol==='VCU'?'배터리 전압 · PA7 (pAN8) / ADC1_IN7':'배터리 전압 · ADC_VLT GPIO33';
+  for(const id of ['voltage','current','temperature','rpm','pwm'])$(id).innerHTML=`--<small>${id==='voltage'?'V':id==='current'?'A':id==='temperature'?'°C':id==='rpm'?'rpm':'%'}</small>`;
+  for(const id of ['voltage-raw','current-raw','temperature-raw','bemf-raw'])$(id).textContent='ADC -- / 4095';
+  renderFnd(null);
+  for(const id of ['adc1','adc2']){$(id).textContent='-- / 4095';$(`${id}-bar`).style.width='0'}
+  for(const [prefix,title] of [['fnr','FNR'],['turn','LIFT UP/DN']]){
+    delete $(`${prefix}-toggle`).dataset.position;
+    $(`${prefix}-toggle`).setAttribute('aria-label',`${title} 수신 대기`);
+    for(const name of ['forward','stop','reverse'])$(`${prefix}-${name}`).classList.remove('selected');
+    $(`${prefix}-state`).textContent='대기';$(`${prefix}-state`).className='inactive';
+  }
+  $('fnr-card').classList.remove('drive-blocked');
+  $('fnr-psd').textContent='pSD: --';$('fnr-psd').className='inactive';
+  for(const id of ['turn-bp','turn-bm','emb']){$(id).textContent='--';$(id).className='inactive'}
+  $('emb-level').textContent='출력: --';
+  $('emb-delay').textContent='브레이크 지연: --';
+  $('emergency-card').classList.remove('drive-blocked');
+  $('emergency').textContent='--';
+  $('drive-mode').textContent='--';
+  renderRelays(null,true);
+  renderAuxiliaryInputs(null,null,true);
+  $('pwm-marker').style.left='50%';
+  $('pwm2').innerHTML='--<small>% M2</small>';
+  $('pwm-marker2').style.left='50%';
+  setDisplayPaused(false);
+}
+function updateVcuLegend(){
+  const legend=$('vcu-legend');
+  if(!legend)return;
+  const toggles=[...legend.querySelectorAll('[data-series]')];
+  for(const toggle of toggles){
+    const off=hiddenVcuSeries.has(toggle.dataset.series);
+    toggle.classList.toggle('off',off);
+    toggle.setAttribute('aria-pressed',String(!off));
+  }
+  const allOff=toggles.every(toggle=>hiddenVcuSeries.has(toggle.dataset.series));
+  const allOn=toggles.every(toggle=>!hiddenVcuSeries.has(toggle.dataset.series));
+  const all=legend.querySelector('[data-all]');
+  all.textContent=allOn?'전체 OFF':'전체 ON';
+  all.classList.toggle('off',allOff);
+  all.setAttribute('aria-pressed',String(allOn));
+}
+function toggleVcuLegend(target){
+  const legend=$('vcu-legend');
+  const toggles=[...legend.querySelectorAll('[data-series]')];
+  if(target.dataset.all){
+    const allOn=toggles.every(toggle=>!hiddenVcuSeries.has(toggle.dataset.series));
+    hiddenVcuSeries.clear();
+    if(allOn)for(const toggle of toggles)hiddenVcuSeries.add(toggle.dataset.series);
+  }else if(target.dataset.series){
+    const id=target.dataset.series;
+    if(hiddenVcuSeries.has(id))hiddenVcuSeries.delete(id);else hiddenVcuSeries.add(id);
+  }
+  // Legend visibility changes must redraw both the upper drive chart and the
+  // lower sensor chart immediately, even while live-data display is paused.
+  updateVcuLegend();drawVcuCharts(true);
+}
+$('vcu-legend').addEventListener('click',event=>{
+  const target=event.target.closest('.toggle');if(target)toggleVcuLegend(target);
+});
+$('vcu-legend').addEventListener('keydown',event=>{
+  if(event.key!=='Enter'&&event.key!==' ')return;
+  const target=event.target.closest('.toggle');if(!target)return;
+  event.preventDefault();toggleVcuLegend(target);
+});
+updateVcuLegend();
+$('connect').addEventListener('click',connectSerial);
+$('demo').addEventListener('click',()=>demoTimer?stopDemo():startDemo());
+$('pause').addEventListener('click',()=>setDisplayPaused(!displayPaused));
+$('save').addEventListener('click',saveCsv);
+$('clear').addEventListener('click',clearData);
+$('clear-fault-log').addEventListener('click',clearFaultLog);
+window.addEventListener('resize',()=>{if(activeProtocol==='VCU')drawVcuCharts();else drawCharts()});
+if('serial'in navigator)navigator.serial.addEventListener('disconnect',()=>{if(serialActive)disconnect()});
+</script>
+</body>
+</html>

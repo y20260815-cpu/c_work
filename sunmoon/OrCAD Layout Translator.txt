@@ -1,0 +1,1 @@
+OrCAD Layout Translator를 윈도돋보기에서 찾아서사용

@@ -1,0 +1,29 @@
+
+
+Photo-Plotter Apertures Report
+==============================
+Position  Width  Hgt/ID  Shape    Qty
+========  =====  ======  =====    ===
+   16      0.1       0    RND      67
+   32      1.5     0.6    RECT     16
+   40        1       0    RND       4
+   126      0.0254       0    RND       1
+   194      1.7       0    SQR       4
+   222      2.2     0.65    RECT     18
+   275      0.8     1.6    RECT     10
+   319      0.8       0    SQR     124
+   323      2.4     3.1    RECT      2
+   324        2       6    RECT      4
+   325        6       2    RECT      4
+   326      2.1       3    RECT      6
+   327      0.5     0.25    RECT     40
+   328      0.25     1.4    RECT     10
+   329      1.6     0.3    RECT     24
+   330      1.78     0.72    RECT     24
+   331      2.5     2.2    RECT      4
+   332      1.6       1    RECT      2
+
+
+
+
+

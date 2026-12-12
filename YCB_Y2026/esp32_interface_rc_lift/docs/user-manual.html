@@ -1,0 +1,2345 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>아성 승차용방제기 콘솔보드 사용설명서</title>
+<style>
+  /* ── 전역 스타일 ─────────────────────────── */
+  :root {
+    --color-green:   #00ff00;
+    --color-red:     #ff0000;
+    --color-yellow:  #ffff00;
+    --color-cyan:    #00ffff;
+    --color-white:   #ffffff;
+    --color-gray:    #888888;
+    --color-black:   #000000;
+    --color-dark-bg: #101828;
+    --color-card-bg: #1a2236;
+    --color-border:  #2a3a5a;
+    --color-accent:  #3a8bff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', sans-serif;
+    background: var(--color-dark-bg);
+    color: #cdd6f0;
+    line-height: 1.7;
+  }
+
+  /* ── 페이지 헤더 ── */
+  .page-header {
+    background: linear-gradient(135deg, #0d1b36 0%, #162040 100%);
+    border-bottom: 2px solid var(--color-accent);
+    padding: 36px 48px;
+    text-align: center;
+  }
+  .page-header .product-name { font-size: 2.0rem; font-weight: 700; color: var(--color-cyan); letter-spacing: 2px; }
+  .page-header .doc-title    { font-size: 1.4rem; color: #aabbdd; margin-top: 6px; }
+  .page-header .doc-meta     { font-size: 0.85rem; color: #667799; margin-top: 8px; }
+
+  /* ── 목차 ── */
+  .toc {
+    background: var(--color-card-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    padding: 24px 32px;
+    margin: 32px auto;
+    max-width: 960px;
+  }
+  .toc h2 { color: var(--color-cyan); font-size: 1.1rem; margin-bottom: 12px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px; }
+  .toc ol  { columns: 2; column-gap: 40px; padding-left: 20px; }
+  .toc li  { margin: 5px 0; }
+  .toc a   { color: var(--color-accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; color: var(--color-cyan); }
+
+  /* ── 섹션 공통 ── */
+  .section { max-width: 960px; margin: 0 auto; padding: 24px 20px; }
+  .section-title    { font-size: 1.5rem; font-weight: 700; color: var(--color-cyan); border-left: 5px solid var(--color-accent); padding-left: 14px; margin-bottom: 20px; }
+  .subsection-title { font-size: 1.1rem; font-weight: 700; color: #aad4ff; margin: 24px 0 12px 0; }
+  p { margin-bottom: 10px; }
+
+  /* ── 알림 박스 ── */
+  .alert { border-radius: 8px; padding: 14px 18px; margin: 14px 0; font-size: 0.95rem; border-left: 5px solid; }
+  .alert-warning { background: #2a2010; border-color: var(--color-yellow); color: #ffe07a; }
+  .alert-danger  { background: #2a1010; border-color: var(--color-red);    color: #ff8888; }
+  .alert-info    { background: #0e2038; border-color: var(--color-accent); color: #aad0ff; }
+  .alert-success { background: #0a2a14; border-color: var(--color-green);  color: #80ff90; }
+
+  /* ── LCD 패널 래퍼 ── */
+  .lcd-panels { display: flex; gap: 80px; flex-wrap: wrap; justify-content: center; margin: 24px 0; }
+  .lcd-panel-container { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .lcd-label { font-size: 0.9rem; color: var(--color-gray); font-weight: 600; letter-spacing: 1px; }
+
+  /* ── LCD 시뮬레이터 (실제 240×320, 1.5× 렌더) ── */
+  .lcd {
+    width: 240px; height: 320px;
+    background: #000;
+    border: 3px solid #2a3a4a;
+    border-radius: 6px;
+    position: relative;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+    transform: scale(1.5);
+    transform-origin: top center;
+    margin: 0 60px calc(320px * 0.5);
+    box-shadow: 0 0 30px rgba(0,200,255,0.12);
+  }
+  .lcd-text {
+    position: absolute;
+    white-space: nowrap;
+    line-height: 1;
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+  }
+  /* 1× = 16px */
+  .sz1  { font-size: 10px; }
+  /* 2× = 32px */
+  .sz2  { font-size: 20px; }
+  /* 3× (속도 표시) */
+  .sz3  { font-size: 30px; }
+
+  .c-green  { color: #00ff00; }
+  .c-red    { color: #ff0000; }
+  .c-yellow { color: #ffff00; }
+  .c-cyan   { color: #00ffff; }
+  .c-white  { color: #ffffff; }
+  .c-gray   { color: #888888; }
+
+  .lcd .hline { position: absolute; left: 0; right: 0; height: 1px; background: #2a3a4a; }
+
+  .batt-bar  { position: absolute; display: flex; gap: 1px; }
+  .batt-seg  { width: 10px; height: 12px; border-radius: 2px; }
+
+
+  .arrow-left  { position: absolute; width:0; height:0; border-top:14px solid transparent; border-bottom:14px solid transparent; border-right:16px solid; }
+  .arrow-right { position: absolute; width:0; height:0; border-top:14px solid transparent; border-bottom:14px solid transparent; border-left:16px solid; }
+
+  .menu-selected { position: absolute; left:0; width:240px; height:51px; background:#00829c; }
+  .menu-prog-bg { position: absolute; height: 2px; background: #333; }
+  .menu-prog-fill { height: 2px; background: #00ffff; }
+
+  /* ── 버튼 다이어그램 ── */
+  .button-diagram { display: flex; justify-content: center; margin: 24px 0; }
+  .btn-panel {
+    background: #12192a;
+    border: 2px solid #2a3a5a;
+    border-radius: 16px;
+    padding: 30px 36px;
+    display: flex; flex-direction: column; gap: 18px; align-items: center;
+    min-width: 600px;
+    position: relative;
+  }
+  .btn-panel-title { color: #556688; font-size: 0.78rem; letter-spacing: 2px; text-transform: uppercase; position: absolute; top: 10px; left: 20px; }
+  .btn-row { display: flex; gap: 14px; align-items: center; justify-content: center; }
+  .btn     { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .btn-body {
+    padding: 10px 14px; border-radius: 8px; font-size: 0.82rem; font-weight: 700;
+    text-align: center; min-width: 76px; border: 2px solid; letter-spacing: 1px;
+  }
+  .btn-drive  { background: #081408; border-color: #009900; color: #00ff00; }
+  .btn-turn   { background: #081218; border-color: #007aaa; color: #00ccff; }
+  .btn-emg    { background: #180808; border-color: #cc0000; color: #ff6666; min-width: 120px; }
+  .btn-cruise { background: #18120a; border-color: #bb7700; color: #ffaa00; }
+  .btn-info   { background: #090f1a; border-color: #2255bb; color: #6699ff; min-width: 120px; }
+  .btn-lcd    { background: #0c1222; border-color: #2a3a6a; color: #99aacc; min-width: 200px; font-size: 0.78rem; }
+  .btn-desc   { font-size: 0.70rem; color: #667788; text-align: center; max-width: 86px; }
+  .btn-io     { font-size: 0.66rem; color: #3a4a5a; text-align: center; }
+  .v-divider  { width: 2px; height: 40px; background: #222; align-self: center; }
+
+  /* ── 표 ── */
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 0.9rem; }
+  thead th { background: #162236; color: var(--color-cyan); padding: 10px 14px; text-align: left; font-size: 0.83rem; letter-spacing: 1px; border-bottom: 2px solid var(--color-border); }
+  tbody td  { padding: 9px 14px; border-bottom: 1px solid #1c2c42; vertical-align: top; }
+  tbody tr:hover td { background: #0d1929; }
+  .td-key     { color: var(--color-cyan);  font-weight: 700; white-space: nowrap; }
+  .td-range   { color: #99bbdd; font-size: 0.84rem; }
+  .td-default { color: var(--color-yellow); font-size: 0.84rem; }
+  .td-desc    { color: #c8d8ea; }
+
+  code {
+    background: #0c1828; border: 1px solid #2a3a55; border-radius: 4px;
+    padding: 2px 6px; font-family: 'Courier New', monospace;
+    font-size: 0.87rem; color: #88c0ff;
+  }
+
+  /* ── 단계 목록 ── */
+  .steps { counter-reset: step-counter; list-style: none; padding: 0; }
+  .steps li { counter-increment: step-counter; display: flex; gap: 14px; margin-bottom: 14px; align-items: flex-start; }
+  .steps li::before {
+    content: counter(step-counter);
+    background: var(--color-accent); color: white; font-weight: 700; font-size: 0.82rem;
+    width: 26px; height: 26px; border-radius: 50%; display: flex;
+    align-items: center; justify-content: center; flex-shrink: 0; margin-top: 3px;
+  }
+  .steps li .step-body { flex: 1; }
+  .steps li .step-title { font-weight: 700; color: #ddeeff; }
+  .steps li .step-desc  { font-size: 0.88rem; color: #8899aa; margin-top: 3px; }
+
+  /* ── 아이콘 범례 ── */
+  .icon-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+  .icon-item { display: flex; align-items: center; gap: 10px; background: var(--color-card-bg); border: 1px solid var(--color-border); border-radius: 8px; padding: 8px 14px; min-width: 210px; }
+  .icon-symbol { font-size: 1.3rem; width: 34px; text-align: center; }
+  .icon-text strong { color: #cce4ff; display: block; font-size: 0.88rem; }
+  .icon-text span   { color: #667788; font-size: 0.78rem; }
+
+  hr { border: none; border-top: 1px solid var(--color-border); margin: 32px 0; }
+
+  ul li { margin: 4px 0; }
+
+  @media print {
+    body { background: white; color: black; }
+    .lcd  { transform: scale(1.0); margin-bottom: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════ 헤더 ═══════ -->
+<div class="page-header">
+  <div class="product-name">아성 승차용방제기 콘솔보드</div>
+  <div class="doc-title">사용설명서 (User Manual)</div>
+  <div class="doc-meta">ESP32 기반 스마트 콘솔 컨트롤러 · ST7789 240×320 TFT LCD · CAN 500kbps</div>
+</div>
+
+<!-- ═══════ 목차 ═══════ -->
+<div class="toc">
+  <h2>목 차</h2>
+  <ol>
+    <li><a href="#overview">제품 개요</a></li>
+    <li><a href="#hardware">하드웨어 구성 및 버튼 배치</a></li>
+    <li><a href="#lcd-page1">LCD 화면 1 – 주행 화면</a></li>
+    <li><a href="#lcd-page2">LCD 화면 2 – 센서 정보 화면</a></li>
+    <li><a href="#lcd-menu">LCD 설정 메뉴 화면</a></li>
+    <li><a href="#operation">기본 작동 방법</a></li>
+    <li><a href="#menu-guide">설정 메뉴 사용법</a></li>
+    <li><a href="#settings-ref">설정 항목 상세 레퍼런스</a></li>
+    <li><a href="#alarms">경보 및 안전 기능</a></li>
+    <li><a href="#ota">OTA 펌웨어 업데이트</a></li>
+    <li><a href="#specs">기술 사양</a></li>
+    <li><a href="#troubleshooting">문제 해결</a></li>
+  </ol>
+</div>
+
+<!-- ═══════ 1. 제품 개요 ═══════ -->
+<div class="section" id="overview">
+  <div class="section-title">1. 제품 개요</div>
+  <p>
+    <strong>아성 승차용방제기 콘솔보드</strong>는 승차용 방제기(농업용 방제 차량)를 위해 설계된
+    ESP32 기반의 스마트 콘솔 컨트롤러입니다. CAN 버스를 통해 차량 제어유닛(VCU)과 통신하며,
+    240×320 TFT LCD 화면으로 주행 상태, 센서 데이터, 시스템 경보를 실시간 표시합니다.
+  </p>
+  <div class="subsection-title">주요 기능</div>
+  <table>
+    <thead><tr><th>기능</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr><td class="td-key">실시간 주행 제어</td><td>전진/후진/좌회전/우회전/비상정지 스위치 입력으로 차량 제어</td></tr>
+      <tr><td class="td-key">CAN 통신</td><td>500kbps CAN 버스로 VCU(차량 제어유닛)와 양방향 통신 (100ms 주기)</td></tr>
+      <tr><td class="td-key">기울기 감지</td><td>MPU6050 IMU로 전후(Pitch)/좌우(Roll) 경사 실시간 감지 및 경보</td></tr>
+      <tr><td class="td-key">장애물 감지</td><td>초음파 센서 연동, 전진 시 장애물 거리에 따른 자동 속도 조절 및 정지</td></tr>
+      <tr><td class="td-key">배터리 모니터링</td><td>전압 기반 SOC 추정(EMA 필터), 잔여 주행시간 표시, 충전 경보</td></tr>
+      <tr><td class="td-key">스로틀 제어</td><td>듀얼 ADC 스로틀 + 속도 제한 볼륨, Expo 커브 적용, 가/감속 슬루 레이트</td></tr>
+      <tr><td class="td-key">OTA 업데이트</td><td>Wi-Fi 기반 무선 펌웨어 업데이트 (IP: 192.168.0.111)</td></tr>
+      <tr><td class="td-key">설정 저장</td><td>NVS 플래시 저장, 20가지 파라미터 설정, 공장 초기화 지원</td></tr>
+      <tr><td class="td-key">누적 주행시간</td><td>년·월·일·시·분·초 단위 누적 주행 시간 기록</td></tr>
+      <tr><td class="td-key">릴레이 제어</td><td>방향지시등(좌/우) 점멸, 비상 브레이크 릴레이, 방제 분무 릴레이</td></tr>
+    </tbody>
+  </table>
+  <div class="alert alert-warning">
+    ⚠️ <strong>중요 안전 사항:</strong> 비상정지 스위치는 <strong>상시 누름 NC(Normally Closed) 타입</strong>입니다.
+    스위치에서 손을 떼거나 스위치가 열리면 즉시 차량이 비상정지합니다.
+    운전 중에는 반드시 비상정지 스위치를 누른 상태를 유지하십시오.
+  </div>
+</div>
+
+<!-- ═══════ 2. 버튼 배치 ═══════ -->
+<div class="section" id="hardware">
+  <div class="section-title">2. 하드웨어 구성 및 버튼 배치</div>
+  <p>
+    콘솔보드에는 7개의 입력 스위치/버튼이 있으며, PCA9555 I2C GPIO 확장 칩(I2C 주소 0x21)을 통해
+    ESP32에 연결됩니다. 주행 스위치는 모두 <strong>누르는 동안 해당 동작이 유지</strong>됩니다.
+  </p>
+
+  <div class="button-diagram">
+    <div class="btn-panel">
+      <div class="btn-panel-title">콘솔보드 입력 배치도</div>
+
+      <!-- LCD -->
+      <div class="btn-row" style="margin-top:8px;">
+        <div class="btn">
+          <div class="btn-body btn-lcd">240×320 TFT LCD 디스플레이<br>주행 상태 · 센서 정보 · 설정 메뉴</div>
+        </div>
+      </div>
+
+      <!-- 전진/후진 -->
+      <div class="btn-row">
+        <div class="btn">
+          <div class="btn-body btn-drive">▲ 전진 (FF)</div>
+          <div class="btn-desc">전진 주행<br>누르는 동안 전진</div>
+          <div class="btn-io">IOI_0 / BTN_SELECT</div>
+        </div>
+        <div class="v-divider"></div>
+        <div class="btn">
+          <div class="btn-body btn-drive" style="color:#aaa; border-color:#666;">▼ 후진 (RR)</div>
+          <div class="btn-desc">후진 주행<br>누르는 동안 후진</div>
+          <div class="btn-io">IOI_1 / BTN_DOWN</div>
+        </div>
+      </div>
+
+      <!-- 좌회전/우회전 -->
+      <div class="btn-row">
+        <div class="btn">
+          <div class="btn-body btn-turn">◀ 좌회전</div>
+          <div class="btn-desc">좌측 방향<br>전/후진과 동시 조합</div>
+          <div class="btn-io">IOI_2 / BTN_RIGHT</div>
+        </div>
+        <div class="v-divider"></div>
+        <div class="btn">
+          <div class="btn-body btn-turn">우회전 ▶</div>
+          <div class="btn-desc">우측 방향<br>전/후진과 동시 조합</div>
+          <div class="btn-io">IOI_3 / BTN_LEFT</div>
+        </div>
+      </div>
+
+      <!-- 비상/크루즈/정보 -->
+      <div class="btn-row">
+        <div class="btn">
+          <div class="btn-body btn-emg">⚠ 비상정지 (NC)</div>
+          <div class="btn-desc">누름=정상운전<br><strong>놓으면=비상정지!</strong></div>
+          <div class="btn-io">IOI_4 / BTN_UP (NC형)</div>
+        </div>
+        <div class="btn">
+          <div class="btn-body btn-cruise">크루즈</div>
+          <div class="btn-desc">최대속도 고정<br>메뉴: 다음 항목↓</div>
+          <div class="btn-io">IOI_5 / BTN_5</div>
+        </div>
+        <div class="btn">
+          <div class="btn-body btn-info">📺 정보/설정</div>
+          <div class="btn-desc">짧게: 화면전환<br>1초↑: 설정메뉴</div>
+          <div class="btn-io">IOI_6 / BTN_6_INFO</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="subsection-title">버튼별 기능 요약표</div>
+  <table>
+    <thead>
+      <tr><th>버튼</th><th>IOI 핀</th><th>주행 모드</th><th>설정 메뉴 모드</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="td-key">전진 (FF)</td><td>IOI_0</td><td>전진 (누르는 동안 전진 유지)</td><td>미사용</td></tr>
+      <tr><td class="td-key">후진 (RR)</td><td>IOI_1</td><td>후진 (누르는 동안 후진 유지)</td><td>미사용</td></tr>
+      <tr><td class="td-key">좌회전</td><td>IOI_2</td><td>좌회전 (전진/후진과 동시 누름)</td><td><strong>값 증가 (+)</strong></td></tr>
+      <tr><td class="td-key">우회전</td><td>IOI_3</td><td>우회전 (전진/후진과 동시 누름)</td><td><strong>값 감소 (-)</strong></td></tr>
+      <tr><td class="td-key">비상정지 (NC)</td><td>IOI_4</td><td>누름=정상 동작 허용<br><strong>놓으면 → 즉시 비상정지</strong></td><td>미사용 (메뉴 중 차량 자동 정지)</td></tr>
+      <tr><td class="td-key">크루즈</td><td>IOI_5</td><td>스로틀 입력이 없을 때 속도 제한값으로 주행</td><td><strong>커서 이동 (다음 항목 ↓)</strong></td></tr>
+      <tr><td class="td-key">정보/설정</td><td>IOI_6</td>
+          <td>짧게 누르고 뗌: 화면 1↔2 전환<br>1초 이상 누름: 설정 메뉴 진입</td>
+          <td>짧게 누르고 뗌: <strong>저장 후 종료</strong><br>5초 이상 누름: <strong>공장 초기화</strong></td></tr>
+    </tbody>
+  </table>
+
+  <div class="alert alert-info">
+    ℹ️ <strong>복합 조작 (전진/후진 + 방향):</strong><br>
+    전진 버튼 + 좌회전 버튼을 동시에 누르면 → <strong>전진 좌회전</strong><br>
+    전진 버튼 + 우회전 버튼을 동시에 누르면 → <strong>전진 우회전</strong><br>
+    후진 버튼 + 좌/우회전 버튼을 동시에 누르면 → <strong>후진 좌/우회전</strong><br>
+    좌회전 또는 우회전 버튼만 단독으로 누르면 → <strong>제자리 회전(SPIN)</strong>
+  </div>
+</div>
+
+<!-- ═══════ 3. LCD 페이지 1 ═══════ -->
+<div class="section" id="lcd-page1">
+  <div class="section-title">3. LCD 화면 1 – 주행 화면</div>
+  <p>
+    전원 투입 후 기본 표시 화면입니다. 방향·속도·배터리·누적 주행시간·경고 아이콘을 표시합니다.
+    <strong>정보/설정 버튼</strong>을 짧게 누르면 화면 2(센서 정보)로 전환됩니다.
+  </p>
+
+  <div class="lcd-panels">
+    <!-- 전진 상태 -->
+    <div class="lcd-panel-container">
+      <div class="lcd-label">화면 1 – 전진 주행 예시</div>
+      <div class="lcd">
+        <!-- 좌상단 로고 -->
+        <div class="lcd-text sz1 c-white"  style="left:4px; top:2px;">AS</div>
+        <!-- 방향 텍스트 y=10 (size2=20px, 2×font) -->
+        <div class="lcd-text sz2 c-green"  style="top:10px; left:50%; transform:translateX(-50%);">▲ 전진</div>
+        <!-- 펌웨어 날짜 우상단 -->
+        <div class="lcd-text sz1 c-gray"   style="right:4px; top:3px;">25.12.24</div>
+        <!-- 구분선 y=55 -->
+        <div class="hline"                 style="top:55px;"></div>
+
+        <!-- 좌측 방향 화살표 (좌회전 점멸 시 적색) y=110 -->
+        <div class="arrow-left"  style="left:10px;  top:110px; border-right-color:#444;"></div>
+        <!-- 우측 방향 화살표 -->
+        <div class="arrow-right" style="right:10px; top:110px; border-left-color:#444;"></div>
+
+        <!-- 속도제한 아날로그 계기판: 중심은 오른쪽, 바늘은 왼쪽 반원 -->
+        <svg style="position:absolute;left:0;top:82px;width:48px;height:84px;" viewBox="0 0 48 84">
+          <path d="M36 9 C16 9 0 25 0 45 C0 65 16 81 36 81" fill="none" stroke="#777" stroke-width="2"/>
+          <line x1="36" y1="45" x2="18" y2="63" stroke="#00ff00" stroke-width="2"/>
+          <circle cx="36" cy="45" r="3" fill="#fff"/>
+          <text x="15" y="12" fill="#aaa" font-size="8">0</text>
+          <text x="0" y="47" fill="#aaa" font-size="8">50</text>
+          <text x="23" y="82" fill="#aaa" font-size="8">100</text>
+        </svg>
+        <!-- 속도 대형 숫자 y=102 -->
+        <div class="lcd-text sz3 c-green" style="left:56px; top:102px; letter-spacing:2px;">12.5</div>
+        <div class="lcd-text sz1 c-gray"  style="right:12px; top:98px;">km/h</div>
+
+        <!-- 배터리 레이블 y=186 -->
+        <div class="lcd-text sz1 c-gray"  style="left:10px; top:187px;">배터리</div>
+        <div class="lcd-text sz1 c-white" style="right:6px;  top:187px;">25.2V</div>
+
+        <!-- 배터리 세그먼트 바 y=206 -->
+        <div class="batt-bar" style="left:10px; top:206px;">
+          <!-- 15/20 = 75% green -->
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#222;"></div><div class="batt-seg" style="background:#222;"></div>
+          <div class="batt-seg" style="background:#222;"></div><div class="batt-seg" style="background:#222;"></div>
+          <div class="batt-seg" style="background:#222;"></div>
+        </div>
+        <!-- SOC 텍스트 y=222 -->
+        <div class="lcd-text sz1 c-green"  style="left:50%; transform:translateX(-50%); top:222px;">75%   잔량:3.2h</div>
+
+        <!-- 주행시간 y=248 -->
+        <div class="lcd-text sz1 c-gray"   style="left:10px; top:248px;">
+          01<span style="color:#00ffff;">년</span>
+          02<span style="color:#00ffff;">개월</span>
+          15<span style="color:#00ffff;">일</span>
+          08<span style="color:#00ffff;">시간</span>
+          32<span style="color:#00ffff;">분</span>
+          17<span style="color:#00ffff;">초</span>
+        </div>
+
+        <!-- 경고 아이콘 구분선 y=262 -->
+        <div class="hline" style="top:262px;"></div>
+        <!-- 아이콘 행 y=270 (텍스트 근사) -->
+        <div class="lcd-text sz1 c-green"  style="left:14px;  top:270px; font-size:14px;">⊕</div>
+        <div class="lcd-text sz1 c-gray"   style="left:48px;  top:270px; font-size:14px;">⬡</div>
+        <div class="lcd-text sz1 c-gray"   style="left:82px;  top:270px; font-size:14px;">△</div>
+        <div class="lcd-text sz1 c-green"  style="left:116px; top:268px; font-size:14px;">☔</div>
+        <div class="lcd-text sz1 c-gray"   style="left:152px; top:270px; font-size:14px;">🔒</div>
+        <div class="lcd-text sz1 c-green"  style="right:4px;  top:268px; font-size:16px;">🔋</div>
+      </div>
+    </div>
+
+    <!-- 비상정지/정지 상태 -->
+    <div class="lcd-panel-container">
+      <div class="lcd-label">화면 1 – 비상정지 예시</div>
+      <div class="lcd">
+        <div class="lcd-text sz1 c-white"  style="left:4px; top:2px;">AS</div>
+        <div class="lcd-text sz2 c-yellow" style="top:10px; left:50%; transform:translateX(-50%);">● 정지</div>
+        <div class="lcd-text sz1 c-gray"   style="right:4px; top:3px;">25.12.24</div>
+        <div class="hline" style="top:55px;"></div>
+        <div class="arrow-left"  style="left:10px;  top:110px; border-right-color:#333;"></div>
+        <div class="arrow-right" style="right:10px; top:110px; border-left-color:#333;"></div>
+        <!-- 비상정지 오버레이 (y=66~163) -->
+        <div style="position:absolute; left:5px; top:66px; width:230px; height:98px;
+                    background:#200000; border:2px solid #cc0000; border-radius:4px;
+                    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;">
+          <div style="color:#ff2222; font-size:18px; font-weight:bold; font-family:monospace;">비상정지</div>
+          <div style="color:#ff6666; font-size:9px; font-family:monospace;">비상정지 버튼을 확인하십시오</div>
+        </div>
+        <div class="lcd-text sz1 c-gray"  style="left:10px; top:187px;">배터리</div>
+        <div class="lcd-text sz1 c-white" style="right:6px;  top:187px;">25.2V</div>
+        <div class="batt-bar" style="left:10px; top:206px;">
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div><div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#00ff00;"></div>
+          <div class="batt-seg" style="background:#222;"></div><div class="batt-seg" style="background:#222;"></div>
+          <div class="batt-seg" style="background:#222;"></div><div class="batt-seg" style="background:#222;"></div>
+          <div class="batt-seg" style="background:#222;"></div>
+        </div>
+        <div class="lcd-text sz1 c-green"  style="left:50%; transform:translateX(-50%); top:222px;">75%   잔량:3.2h</div>
+        <div class="lcd-text sz1 c-gray"   style="left:10px; top:248px;">
+          01<span style="color:#00ffff;">년</span>
+          02<span style="color:#00ffff;">개월</span>
+          15<span style="color:#00ffff;">일</span>
+          08<span style="color:#00ffff;">시간</span>
+          32<span style="color:#00ffff;">분</span>
+          17<span style="color:#00ffff;">초</span>
+        </div>
+        <div class="hline" style="top:262px;"></div>
+        <div class="lcd-text sz1 c-green"  style="left:14px;  top:270px; font-size:14px;">⊕</div>
+        <div class="lcd-text sz1 c-gray"   style="left:48px;  top:270px; font-size:14px;">⬡</div>
+        <div class="lcd-text sz1 c-gray"   style="left:82px;  top:270px; font-size:14px;">△</div>
+        <div class="lcd-text sz1 c-gray"   style="left:116px; top:268px; font-size:14px;">☔</div>
+        <div class="lcd-text sz1 c-red"    style="left:152px; top:270px; font-size:14px;">🔒</div>
+        <div class="lcd-text sz1 c-green"  style="right:4px;  top:268px; font-size:16px;">🔋</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="subsection-title">화면 1 영역 설명</div>
+  <table>
+    <thead><tr><th>Y 좌표</th><th>표시 항목</th><th>색상 규칙</th></tr></thead>
+    <tbody>
+      <tr><td class="td-range">y=0~54</td><td>로고(좌상단), <strong>방향 텍스트</strong>(중앙, 2× 크기), 펌웨어 날짜(우상단)</td><td>전진=녹색, 후진=빨강, 정지=노랑, 회전=청록</td></tr>
+      <tr><td class="td-range">y=55</td><td>수평 구분선</td><td>–</td></tr>
+      <tr><td class="td-range">y=66~165</td><td>왼쪽: 속도제한 아날로그 계기판(0~100%), 오른쪽: <strong>속도 숫자</strong>(km/h, 3× 크기) | 경보 시: 오버레이</td><td>속도=녹색 / 계기 바늘: 100%=녹색, 40~80%=노랑, &lt;40%=빨강</td></tr>
+      <tr><td class="td-range">y=166~169</td><td>여백</td><td>–</td></tr>
+      <tr><td class="td-range">y=186~241</td><td>배터리 레이블·전압, <strong>20칸 세그먼트 SOC 바</strong>, SOC%·잔여주행시간</td><td>SOC&gt;60%=녹색, 30~60%=노랑, &lt;30%=빨강(점멸)</td></tr>
+      <tr><td class="td-range">y=247~261</td><td><strong>누적 주행시간</strong> (년·개월·일·시간·분·초)</td><td>숫자=회색, 단위=청록</td></tr>
+      <tr><td class="td-range">y=262</td><td>수평 구분선</td><td>–</td></tr>
+      <tr><td class="td-range">y=266~319</td><td><strong>상태 아이콘</strong>: 통신, 장애물, 기울기, 방제, 브레이크, 배터리</td><td>활성=해당색, 비활성=회색</td></tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">방향 표시 상태 목록</div>
+  <table>
+    <thead><tr><th>차량 상태</th><th>LCD 표시 텍스트</th><th>색상</th></tr></thead>
+    <tbody>
+      <tr><td>정지</td><td>● 정지</td><td style="color:#ffff00;">노란색</td></tr>
+      <tr><td>전진</td><td>▲ 전진</td><td style="color:#00ff00;">녹색</td></tr>
+      <tr><td>후진</td><td>▼ 후진</td><td style="color:#ff0000;">빨강</td></tr>
+      <tr><td>전진 좌회전</td><td>좌회전</td><td style="color:#00ffff;">청록 (방향지시 좌측 빨강 점멸)</td></tr>
+      <tr><td>전진 우회전</td><td>우회전</td><td style="color:#00ffff;">청록 (방향지시 우측 빨강 점멸)</td></tr>
+      <tr><td>후진 좌회전</td><td>좌회전</td><td style="color:#ff0000;">빨강</td></tr>
+      <tr><td>후진 우회전</td><td>우회전</td><td style="color:#ff0000;">빨강</td></tr>
+      <tr><td>제자리 전진 회전(SPIN)</td><td>SPIN</td><td style="color:#00ffff;">청록</td></tr>
+      <tr><td>제자리 후진 회전(SPIN)</td><td>SPIN</td><td style="color:#ff0000;">빨강</td></tr>
+      <tr><td>비상정지</td><td>비상정지 (빨간 오버레이)</td><td style="color:#ff4444;">빨강</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 4. LCD 페이지 2 ═══════ -->
+<div class="section" id="lcd-page2">
+  <div class="section-title">4. LCD 화면 2 – 센서 정보 화면</div>
+  <p>
+    화면 1에서 <strong>정보/설정 버튼</strong>을 짧게 누르면 센서 정보 화면으로 전환됩니다.
+    모터 온도, FET 온도, 전압/전류, 기울기, 장애물 거리, 스위치 상태, RPM/PWM 등을 확인할 수 있습니다.
+  </p>
+
+  <div class="lcd-panels">
+    <div class="lcd-panel-container">
+      <div class="lcd-label">화면 2 – 센서 정보</div>
+      <div class="lcd">
+        <!-- 타이틀 -->
+        <div class="lcd-text sz1 c-gray"   style="left:50%; transform:translateX(-50%); top:5px;">[ 센서정보 ]</div>
+        <div class="hline" style="top:24px;"></div>
+
+        <!-- ROW1 y=30: 모터온도 | FET온도 (size2) -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:30px;">모터:</div>
+        <div class="lcd-text sz2 c-green"  style="left:30px;  top:28px;">72°C</div>
+        <div class="lcd-text sz1 c-gray"   style="left:122px; top:30px;">FET:</div>
+        <div class="lcd-text sz2 c-yellow" style="left:154px; top:28px;">78°C</div>
+
+        <!-- ROW2 y=68: 전압(L) | 전류(R) (size2) -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:68px;">V:</div>
+        <div class="lcd-text sz2 c-green"  style="left:22px;  top:66px;">25.1V</div>
+        <div class="lcd-text sz1 c-gray"   style="left:122px; top:68px;">A:</div>
+        <div class="lcd-text sz2 c-cyan"   style="left:140px; top:66px;">12.5A</div>
+
+        <div class="hline" style="top:108px;"></div>
+
+        <!-- ROW3B y=112: 모드 -->
+        <div class="lcd-text sz1 c-yellow" style="left:50%; transform:translateX(-50%); top:112px;">스위치모드</div>
+
+        <!-- ROW4 y=130: Pitch | Roll (size1) -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:130px;">Pitch:</div>
+        <div class="lcd-text sz1 c-cyan"   style="left:52px;  top:130px;">+03</div>
+        <div class="lcd-text sz1 c-gray"   style="left:124px; top:130px;">Roll:</div>
+        <div class="lcd-text sz1 c-white"  style="left:164px; top:130px;">-01</div>
+
+        <!-- ROW4B y=148: 장애물 -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:148px;">장애물:</div>
+        <div class="lcd-text sz1 c-white"  style="left:62px;  top:148px;">1.85m</div>
+
+        <!-- ROW5 y=164: FNR + TURN -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:164px;">FNR:</div>
+        <div class="lcd-text sz1 c-green"  style="left:38px;  top:164px;">전진</div>
+        <div class="lcd-text sz1 c-gray"   style="left:80px;  top:164px;">TURN:</div>
+        <div class="lcd-text sz1 c-gray"   style="left:122px; top:164px;">--</div>
+
+        <!-- ROW5B y=180: V1 V2 Limit -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:180px;">V1:</div>
+        <div class="lcd-text sz1 c-cyan"   style="left:30px;  top:180px;">0.65</div>
+        <div class="lcd-text sz1 c-gray"   style="left:80px;  top:180px;">V2:</div>
+        <div class="lcd-text sz1 c-cyan"   style="left:106px; top:180px;">0.65</div>
+        <div class="lcd-text sz1 c-gray"   style="left:160px; top:180px;">L:</div>
+        <div class="lcd-text sz1 c-yellow" style="left:178px; top:180px;">0.80</div>
+
+        <!-- ROW5C y=196: 비상 + 크루즈 -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:196px;">비상:</div>
+        <div class="lcd-text sz1 c-gray"   style="left:46px;  top:196px;">--</div>
+        <div class="lcd-text sz1 c-gray"   style="left:80px;  top:196px;">클루즈:</div>
+        <div class="lcd-text sz1 c-gray"   style="left:138px; top:196px;">--</div>
+
+        <!-- ROW5D y=212: DAD -->
+        <div class="lcd-text sz1 c-cyan"   style="left:4px;   top:212px;">DAD:300/0.50/5.00</div>
+
+        <div class="hline" style="top:236px;"></div>
+
+        <!-- ROW6 y=242: RPM (size2) -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:242px;">좌</div>
+        <div class="lcd-text sz2 c-white"  style="left:20px;  top:240px;">1250</div>
+        <div class="lcd-text sz1 c-gray"   style="left:124px; top:242px;">우</div>
+        <div class="lcd-text sz2 c-white"  style="left:140px; top:240px;">1248</div>
+
+        <div class="hline" style="top:276px;"></div>
+
+        <!-- ROW7 y=282: PWM (size1) -->
+        <div class="lcd-text sz1 c-gray"   style="left:4px;   top:282px;">L</div>
+        <div class="lcd-text sz1 c-yellow" style="left:22px;  top:282px;">750</div>
+        <div class="lcd-text sz1 c-gray"   style="left:124px; top:282px;">R</div>
+        <div class="lcd-text sz1 c-yellow" style="left:142px; top:282px;">748</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="subsection-title">화면 2 행별 항목 설명</div>
+  <table>
+    <thead><tr><th>행(Y)</th><th>항목</th><th>단위</th><th>색상 규칙</th></tr></thead>
+    <tbody>
+      <tr><td class="td-range">y=5</td><td>타이틀 "[ 센서정보 ]"</td><td>–</td><td>회색</td></tr>
+      <tr><td class="td-range">y=30</td><td>모터온도(좌) / FET온도(우) &nbsp;&nbsp;[2× 크기]</td><td>°C</td><td>≤70=녹색, 71~80=노랑, >80=빨강</td></tr>
+      <tr><td class="td-range">y=68</td><td>배터리 전압(좌) / 전류(우) &nbsp;&nbsp;[2× 크기]</td><td>V / A</td><td>전압: 정상=녹색, 경고=노랑, 저전압=빨강 / 전류: 청록</td></tr>
+      <tr><td class="td-range">y=112</td><td>제어 모드</td><td>–</td><td>스위치모드=노랑, 조이스틱모드=청록</td></tr>
+      <tr><td class="td-range">y=130</td><td>Pitch 기울기(좌) / Roll 기울기(우)</td><td>°(부호 포함)</td><td>Pitch=청록, Roll=흰색</td></tr>
+      <tr><td class="td-range">y=148</td><td>장애물 거리</td><td>m</td><td>흰색, 감지 없음=--</td></tr>
+      <tr><td class="td-range">y=164</td><td>전후진 방향(FNR) / 방향지시(TURN)</td><td>–</td><td>전진=녹색, 후진=빨강, 중립=회색 / 좌우=청록</td></tr>
+      <tr><td class="td-range">y=180</td><td>스로틀1(V1) / 스로틀2(V2) / 속도제한(L)</td><td>0.00~1.00</td><td>스로틀=청록, 속도제한=노랑</td></tr>
+      <tr><td class="td-range">y=196</td><td>비상정지 상태 / 크루즈 상태</td><td>ON / --</td><td>비상=빨강ON / 크루즈=녹색ON / 비활성=회색--</td></tr>
+      <tr><td class="td-range">y=212</td><td>DAD: 브레이크지연 / 가속율 / 감속율</td><td>ms / s / s</td><td>청록</td></tr>
+      <tr><td class="td-range">y=242</td><td>좌/우 모터 RPM &nbsp;&nbsp;[2× 크기]</td><td>rpm</td><td>흰색</td></tr>
+      <tr><td class="td-range">y=282</td><td>좌/우 모터 PWM 출력</td><td>0~1000</td><td>노랑</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 5. 설정 메뉴 ═══════ -->
+<div class="section" id="lcd-menu">
+  <div class="section-title">5. LCD 설정 메뉴 화면</div>
+  <p>
+    <strong>정보/설정 버튼을 1초 이상</strong> 누르면 설정 메뉴가 열립니다.
+    20개 항목이 5개씩 4개 페이지에 나뉘어 표시됩니다.
+    각 항목은 레이블(좌), 현재 값(우), 아래에 프로그레스 바가 표시됩니다.
+  </p>
+
+  <div class="lcd-panels">
+    <!-- 페이지 1 -->
+    <div class="lcd-panel-container">
+      <div class="lcd-label">설정 메뉴 – System Config (1/4)</div>
+      <div class="lcd">
+        <!-- 타이틀 바 y=0~31 -->
+        <div style="position:absolute;left:0;top:0;width:240px;height:32px;background:#000020;"></div>
+        <div class="lcd-text sz1 c-white" style="left:6px; top:8px;">System Config</div>
+        <div class="lcd-text sz1 c-gray"  style="left:176px; top:8px;">P1/4</div>
+        <div class="hline" style="top:32px;"></div>
+
+        <!-- 항목0: 사용전압 (선택됨) y=44 -->
+        <div class="menu-selected" style="top:44px;"></div>
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:48px;">사용전압</div>
+        <div class="lcd-text sz2 c-yellow" style="left:160px; top:48px;">24V</div>
+        <div class="menu-prog-bg" style="left:160px; top:82px; width:70px;"><div class="menu-prog-fill" style="width:25%;"></div></div>
+        <div class="hline" style="top:94px;"></div>
+
+        <!-- 항목1: 후진경보 y=96 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:100px;">후진경보 ON</div>
+        <div class="hline" style="top:146px;"></div>
+
+        <!-- 항목2: 경사각도 y=148 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:152px;">경사각도</div>
+        <div class="lcd-text sz2 c-yellow" style="left:160px; top:152px;">15</div>
+        <div class="menu-prog-bg" style="left:160px; top:186px; width:70px;"><div class="menu-prog-fill" style="width:32%;"></div></div>
+        <div class="hline" style="top:198px;"></div>
+
+        <!-- 항목3: 경사경보 y=200 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:204px;">경사경보 ON</div>
+        <div class="hline" style="top:250px;"></div>
+
+        <!-- 항목4: P보정 y=252 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:256px;">P보정</div>
+        <div class="lcd-text sz2 c-yellow" style="left:160px; top:256px;">0</div>
+        <div class="menu-prog-bg" style="left:160px; top:290px; width:70px;"><div class="menu-prog-fill" style="width:50%;"></div></div>
+
+        <!-- 하단 힌트 y=304 -->
+        <div class="hline" style="top:303px;"></div>
+        <div style="position:absolute;left:0;top:304px;width:240px;height:16px;background:#000;"></div>
+        <div class="lcd-text sz1" style="left:8px; top:306px; color:#7BEF;">(SEL)저장 (5초)공장초기화</div>
+      </div>
+    </div>
+
+    <!-- 페이지 4 -->
+    <div class="lcd-panel-container">
+      <div class="lcd-label">설정 메뉴 – Wheel/Obstacle (4/4)</div>
+      <div class="lcd">
+        <div style="position:absolute;left:0;top:0;width:240px;height:32px;background:#000020;"></div>
+        <div class="lcd-text sz1 c-white" style="left:6px; top:8px;">Wheel/Obstacle</div>
+        <div class="lcd-text sz1 c-gray"  style="left:176px; top:8px;">P4/4</div>
+        <div class="hline" style="top:32px;"></div>
+
+        <!-- 항목15: 제동지연 y=44 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:48px;">제동지연</div>
+        <div class="lcd-text sz2 c-yellow" style="left:160px; top:48px;">300</div>
+        <div class="menu-prog-bg" style="left:160px; top:82px; width:70px;"><div class="menu-prog-fill" style="width:30%;"></div></div>
+        <div class="hline" style="top:94px;"></div>
+
+        <!-- 항목16: 모터1역방향 y=96 (SELECTED, hideVal=toggle) -->
+        <div class="menu-selected" style="top:96px;"></div>
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:100px;">모터1 역방향</div>
+        <!-- hideVal: 값 숫자/바 없음 -->
+        <div class="hline" style="top:146px;"></div>
+
+        <!-- 항목17: 모터2정방향 y=148 (hideVal, labelAlt) -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:152px;">모터2 정방향</div>
+        <div class="hline" style="top:198px;"></div>
+
+        <!-- 항목18: 방향트림 y=200 -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:204px;">방향트림</div>
+        <div class="lcd-text sz2 c-yellow" style="left:160px; top:204px;">1.0</div>
+        <div class="menu-prog-bg" style="left:160px; top:238px; width:70px;"><div class="menu-prog-fill" style="width:100%;"></div></div>
+        <div class="hline" style="top:250px;"></div>
+
+        <!-- 항목19: 모터정상 y=252 (hideVal, labelAlt) -->
+        <div class="lcd-text sz2 c-white"  style="left:12px; top:256px;">모터정상</div>
+
+        <div class="hline" style="top:303px;"></div>
+        <div style="position:absolute;left:0;top:304px;width:240px;height:16px;background:#000;"></div>
+        <div class="lcd-text sz1" style="left:8px; top:306px; color:#7BEF;">(SEL)저장 (5초)공장초기화</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="subsection-title">설정 메뉴 레이아웃 상수</div>
+  <table>
+    <thead><tr><th>영역(Y 좌표)</th><th>내용</th></tr></thead>
+    <tbody>
+      <tr><td class="td-range">y=0~31</td><td>타이틀 바 (어두운 배경): 왼쪽=페이지 제목, 오른쪽=P1/4 페이지 번호</td></tr>
+      <tr><td class="td-range">y=32</td><td>수평 구분선</td></tr>
+      <tr><td class="td-range">y=44 + n×52</td><td>항목 행 n (n=0~4, 최대 5행)<br>· 선택 항목: 청록색 배경과 흰 글씨로 강조<br>· 레이블 (x=12, y_off=4): 2× 크기<br>· 값 (x=160, y_off=4): 2× 크기 (toggle 항목은 레이블만 변경, 값 없음)<br>· 프로그레스 바 (x=160~230, y_off=38): 현재 값 비율 표시</td></tr>
+      <tr><td class="td-range">y=303</td><td>수평 구분선</td></tr>
+      <tr><td class="td-range">y=304~319</td><td>힌트 텍스트: <code>(SEL)저장 (5초)공장초기화</code></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 6. 기본 작동법 ═══════ -->
+<div class="section" id="operation">
+  <div class="section-title">6. 기본 작동 방법</div>
+
+  <div class="subsection-title">시동 및 주행 준비</div>
+  <ol class="steps">
+    <li><div class="step-body">
+      <div class="step-title">전원 인가</div>
+      <div class="step-desc">배터리를 연결합니다. LCD가 점등되며 초기화 후 화면 1(주행 화면)이 표시됩니다.</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">CAN 통신 확인</div>
+      <div class="step-desc">LCD 하단 ⊕ 아이콘이 녹색이면 VCU 통신 정상입니다. 회색이면 CAN 케이블 및 VCU 전원을 확인하십시오.</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">비상정지 스위치 누름</div>
+      <div class="step-desc">비상정지 스위치(NC형)를 꽉 쥐어 누릅니다. LCD 방향 표시가 "● 정지"(노랑)로 바뀌면 정상입니다.</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">주행 시도</div>
+      <div class="step-desc">비상정지 스위치를 누른 채로 전진 버튼을 누르면 조금씩 가속되며 전진합니다. 스로틀 볼륨과 속도제한 볼륨도 확인합니다.</div>
+    </div></li>
+  </ol>
+
+  <div class="subsection-title">주행 조작표</div>
+  <table>
+    <thead><tr><th>조작 방법</th><th>필요 버튼</th><th>LCD 방향 표시</th></tr></thead>
+    <tbody>
+      <tr><td class="td-key">전진</td><td>전진 버튼 + 비상정지 버튼(누름 유지)</td><td><span class="c-green">▲ 전진</span></td></tr>
+      <tr><td class="td-key">후진</td><td>후진 버튼 + 비상정지 버튼(누름 유지)</td><td><span class="c-red">▼ 후진</span></td></tr>
+      <tr><td class="td-key">전진 좌회전</td><td>전진 + 좌회전 버튼 동시</td><td><span class="c-cyan">좌회전</span></td></tr>
+      <tr><td class="td-key">전진 우회전</td><td>전진 + 우회전 버튼 동시</td><td><span class="c-cyan">우회전</span></td></tr>
+      <tr><td class="td-key">후진 좌회전</td><td>후진 + 좌회전 버튼 동시</td><td><span class="c-red">좌회전</span></td></tr>
+      <tr><td class="td-key">후진 우회전</td><td>후진 + 우회전 버튼 동시</td><td><span class="c-red">우회전</span></td></tr>
+      <tr><td class="td-key">제자리 회전(SPIN)</td><td>좌회전 또는 우회전만 단독 누름</td><td><span class="c-cyan">SPIN</span></td></tr>
+      <tr><td class="td-key">크루즈</td><td>스로틀이 0일 때 크루즈 버튼 누름</td><td>속도 제한값으로 주행, 센서화면: 클루즈 <span class="c-green">ON</span></td></tr>
+      <tr><td class="td-key">정지</td><td>전진/후진/회전 모두 놓음</td><td><span class="c-yellow">● 정지</span> (감속 후 정지)</td></tr>
+      <tr><td class="td-key">비상정지</td><td>비상정지 스위치 개방 (손 뗌)</td><td><span class="c-red">비상정지 오버레이</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="alert alert-warning">
+    ⚠️ <strong>방향 전환 보호 기능:</strong> 전진 중에 후진을 입력하면 시스템이 먼저 완전 감속 후에
+    후진 허용합니다. 이는 드라이브 시스템 보호를 위한 안전 기능으로, 즉시 역방향 전환이 되지 않는 것은 정상입니다.
+  </div>
+
+  <div class="subsection-title">화면 전환</div>
+  <p>
+    <strong>정보/설정 버튼</strong>을 짧게(1초 미만) 누르고 떼면 <strong>화면 1 ↔ 화면 2</strong> 사이를 순환
+    합니다. 설정 메뉴가 열려있지 않을 때만 동작합니다.
+  </p>
+</div>
+
+<!-- ═══════ 7. 설정 메뉴 사용법 ═══════ -->
+<div class="section" id="menu-guide">
+  <div class="section-title">7. 설정 메뉴 사용법</div>
+
+  <div class="alert alert-info">
+    ℹ️ <strong>진입 조건 (두 가지 모두 만족해야 함):</strong><br>
+    ① 전진/후진 버튼이 모두 떼어진 <strong>중립 상태</strong><br>
+    ② 비상정지 스위치가 <strong>눌려 있는(정상) 상태</strong>
+  </div>
+
+  <div class="subsection-title">설정 메뉴 진입 및 조작 절차</div>
+  <ol class="steps">
+    <li><div class="step-body">
+      <div class="step-title">주행 중립 확인</div>
+      <div class="step-desc">LCD에 "● 정지" 표시 확인. 전진/후진 버튼 모두 놓인 상태여야 합니다.</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">정보/설정 버튼 1초 누름</div>
+      <div class="step-desc">정보/설정 버튼을 1초 이상 계속 누르면 <strong>비프음(200ms)</strong>이 울리며 설정 메뉴가 즉시 열립니다. 이후 손을 떼어도 됩니다 (첫 릴리즈는 무시됨).</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">항목 이동</div>
+      <div class="step-desc"><strong>크루즈 버튼</strong>을 누를 때마다 커서가 다음 항목으로 이동합니다.
+      마지막 항목에서 누르면 다음 페이지로 넘어갑니다.</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">값 변경</div>
+      <div class="step-desc"><strong>좌회전 버튼</strong>: 값 증가(+1스텝) &nbsp;&nbsp;&nbsp; <strong>우회전 버튼</strong>: 값 감소(-1스텝)<br>
+      버튼을 계속 누르면 자동 반복(300ms 후 100ms 간격).</div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">저장 및 종료</div>
+      <div class="step-desc">정보/설정 버튼을 짧게 누르고 떼면 모든 설정이 NVS 플래시에 저장되고 메뉴가 닫혀 메인 화면으로 복귀합니다.</div>
+    </div></li>
+  </ol>
+
+  <div class="subsection-title">메뉴 페이지 구성</div>
+  <table>
+    <thead><tr><th>페이지</th><th>LCD 타이틀</th><th>항목 번호</th><th>포함 항목</th></tr></thead>
+    <tbody>
+      <tr><td class="td-key">1/4</td><td>System Config</td><td>0~4</td><td>사용전압, 후진경보 ON/OFF, 경사각도, 경사경보 ON/OFF, P보정</td></tr>
+      <tr><td class="td-key">2/4</td><td>Tilt/Temp</td><td>5~9</td><td>FET온도, 모터온도, 전류, Expo, 엑셀(sec)</td></tr>
+      <tr><td class="td-key">3/4</td><td>Drive Params</td><td>10~14</td><td>디셀(sec), 회전(ms), 장애정지, 장애경고, 속도상수</td></tr>
+      <tr><td class="td-key">4/4</td><td>Wheel/Obstacle</td><td>15~19</td><td>제동지연, 모터1역방향, 모터2역방향, 방향트림, 모터좌우</td></tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">공장 초기화</div>
+  <div class="alert alert-danger">
+    🔴 <strong>공장 초기화:</strong> 설정 메뉴가 열린 상태에서 <strong>정보/설정 버튼을 5초 이상</strong>
+    누르면 LCD에 빨간 배경으로 <code>Defaults!</code>가 표시되며 모든 설정값이
+    제조사 기본값으로 복원됩니다. 이 작업은 되돌릴 수 없습니다.
+  </div>
+</div>
+
+<!-- ═══════ 8. 설정 항목 레퍼런스 ═══════ -->
+<div class="section" id="settings-ref">
+  <div class="section-title">8. 설정 항목 상세 레퍼런스</div>
+
+  <div class="subsection-title">페이지 1/4 – System Config (시스템 / 기울기 알람)</div>
+  <table>
+    <thead><tr><th>#</th><th>항목</th><th>범위</th><th>스텝</th><th>기본값</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>0</td><td class="td-key">사용전압</td>
+        <td class="td-range">12~60 V</td><td class="td-range">12V</td><td class="td-default">24V</td>
+        <td class="td-desc">배터리 정격 전압. SOC 계산 기준에 사용됩니다.</td>
+      </tr>
+      <tr>
+        <td>1</td><td class="td-key">후진경보</td>
+        <td class="td-range">ON/OFF</td><td class="td-range">-</td><td class="td-default">ON</td>
+        <td class="td-desc">ON이면 FNR이 후진일 때 1초 간격으로 울립니다. 다른 경보음이 우선합니다.</td>
+      </tr>
+      <tr>
+        <td>2</td><td class="td-key">경사각도</td>
+        <td class="td-range">1~45 °</td><td class="td-range">1°</td><td class="td-default">15°</td>
+        <td class="td-desc">Pitch(전후)와 Roll(좌우)에 공통 적용되는 기울기 경보 임계값.</td>
+      </tr>
+      <tr>
+        <td>3</td><td class="td-key">경사경보</td>
+        <td class="td-range">ON/OFF</td><td class="td-range">-</td><td class="td-default">ON</td>
+        <td class="td-desc">기울기 경보 활성화 여부.</td>
+      </tr>
+      <tr>
+        <td>4</td><td class="td-key">P보정</td>
+        <td class="td-range">-180~180 °</td><td class="td-range">1°</td><td class="td-default">0°</td>
+        <td class="td-desc">Pitch(전후) 센서 오프셋 보정. PCB 장착 방향에 따라 설정. 아래 장착 방향 표 참조.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">PCB 장착 방향별 P보정 / R보정 설정값</div>
+  <p style="font-size:0.9em; color:#aac;">보정값 = 평지에서 LCD 화면 2의 Pitch/Roll 표시값에 <strong>부호를 반전</strong>하여 입력합니다.<br>
+  아래 표는 MPU6050이 <strong>컴포넌트 면 위(기본 방향)</strong> 기준으로 PCB를 회전/뒤집었을 때의 권장값입니다.</p>
+  <table>
+    <thead><tr><th>장착 방향</th><th>평지 Pitch 읽힘</th><th>평지 Roll 읽힘</th><th>P보정 설정</th><th>R보정 설정</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="td-key">정상 (컴포넌트 위)</td>
+        <td>0°</td><td>0°</td><td class="td-default">0</td><td class="td-default">0</td>
+      </tr>
+      <tr>
+        <td class="td-key">수평 90° 회전 (Z축 회전)</td>
+        <td>0°</td><td>0°</td><td class="td-default">0</td><td class="td-default">0</td>
+      </tr>
+      <tr>
+        <td class="td-key">뒤집기 (컴포넌트 아래)</td>
+        <td>0°</td><td>±180°</td><td class="td-default">0</td><td class="td-default"><strong>+180 또는 -180</strong></td>
+      </tr>
+      <tr>
+        <td class="td-key">앞으로 90° 세움 (전면 아래)</td>
+        <td>-90°</td><td>0°</td><td class="td-default"><strong>+90</strong></td><td class="td-default">0</td>
+      </tr>
+      <tr>
+        <td class="td-key">뒤로 90° 세움 (후면 아래)</td>
+        <td>+90°</td><td>0°</td><td class="td-default"><strong>-90</strong></td><td class="td-default">0</td>
+      </tr>
+      <tr>
+        <td class="td-key">우측으로 90° 세움</td>
+        <td>0°</td><td>-90°</td><td class="td-default">0</td><td class="td-default"><strong>+90</strong></td>
+      </tr>
+      <tr>
+        <td class="td-key">좌측으로 90° 세움</td>
+        <td>0°</td><td>+90°</td><td class="td-default">0</td><td class="td-default"><strong>-90</strong></td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="font-size:0.85em; color:#aaa;">⚠ 미세한 기구 오차(±수도)가 있을 수 있습니다. 설정 후 화면 2에서 Pitch/Roll이 <strong>0°에 근접</strong>하는지 확인하십시오.</p>
+
+  <div class="subsection-title">페이지 2/4 – Tilt/Temp (온도 임계값 / 가속)</div>
+  <table>
+    <thead><tr><th>#</th><th>항목</th><th>범위</th><th>스텝</th><th>기본값</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>5</td><td class="td-key">FET온도</td>
+        <td class="td-range">60~120 °C</td><td class="td-range">5°C</td><td class="td-default">85°C</td>
+        <td class="td-desc">모터 드라이버 FET 온도 경보 한계. 초과 시 경보 오버레이 및 속도 제한.</td>
+      </tr>
+      <tr>
+        <td>6</td><td class="td-key">모터온도</td>
+        <td class="td-range">60~120 °C</td><td class="td-range">5°C</td><td class="td-default">85°C</td>
+        <td class="td-desc">모터 권선 온도 경보 한계.</td>
+      </tr>
+      <tr>
+        <td>7</td><td class="td-key">전류</td>
+        <td class="td-range">50~200 A</td><td class="td-range">5A</td><td class="td-default">60A</td>
+        <td class="td-desc">최대 모터 전류 경보 한계. 초과 시 경보.</td>
+      </tr>
+      <tr>
+        <td>8</td><td class="td-key">Expo</td>
+        <td class="td-range">1.0~4.0</td><td class="td-range">0.1</td><td class="td-default">2.8</td>
+        <td class="td-desc">스로틀 Expo 지수 커브. 1.0=선형, 값이 클수록 저속 구간 더 섬세하게 조작.</td>
+      </tr>
+      <tr>
+        <td>9</td><td class="td-key">엑셀(sec)</td>
+        <td class="td-range">0.1~5.0 s</td><td class="td-range">0.1s</td><td class="td-default">0.5s</td>
+        <td class="td-desc">가속 슬루 레이트 — 0에서 최대 속도까지 걸리는 시간. 작을수록 급가속.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">페이지 3/4 – Drive Params (주행 파라미터)</div>
+  <table>
+    <thead><tr><th>#</th><th>항목</th><th>범위</th><th>스텝</th><th>기본값</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>10</td><td class="td-key">디셀(sec)</td>
+        <td class="td-range">0.5~5.0 s</td><td class="td-range">0.5s</td><td class="td-default">5.0s</td>
+        <td class="td-desc">정지 명령 시 현재 출력에서 0까지의 시간. 브레이크 지연은 그 이후에 적용되며 실제 정지 시간은 하중과 경사에 따라 달라집니다.</td>
+      </tr>
+      <tr>
+        <td>11</td><td class="td-key">회전(ms)</td>
+        <td class="td-range">200~3000 ms</td><td class="td-range">100ms</td><td class="td-default">1000ms</td>
+        <td class="td-desc">제자리 SPIN 회전 지속 시간. 이 시간 후 자동으로 정지합니다.</td>
+      </tr>
+      <tr>
+        <td>12</td><td class="td-key">장애정지</td>
+        <td class="td-range">0.1~1.0 m</td><td class="td-range">0.05m</td><td class="td-default">0.30m</td>
+        <td class="td-desc">이 거리 이하에서 전방 장애물 감지 시 전진 완전 차단. 후진은 가능.</td>
+      </tr>
+      <tr>
+        <td>13</td><td class="td-key">장애경고</td>
+        <td class="td-range">0.5~3.0 m</td><td class="td-range">0.1m</td><td class="td-default">1.0m</td>
+        <td class="td-desc">이 거리 이하에서 장애물 감지 시 전진 속도 자동 감속 구간 시작.</td>
+      </tr>
+      <tr>
+        <td>14</td><td class="td-key">속도상수</td>
+        <td class="td-range">0.1~5.0</td><td class="td-range">0.1</td><td class="td-default">1.0</td>
+        <td class="td-desc">속도 변환 상수 (velocity_K). RPM → km/h 표시값 보정에 사용.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">페이지 4/4 – Wheel/Obstacle (모터 방향 / 트림)</div>
+  <table>
+    <thead><tr><th>#</th><th>항목</th><th>범위</th><th>스텝</th><th>기본값</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>15</td><td class="td-key">제동지연</td>
+        <td class="td-range">0~1000 ms</td><td class="td-range">50ms</td><td class="td-default">300ms</td>
+        <td class="td-desc">방향 전환 시 브레이크 구간 지연 시간. 모터 역기전력 방호용.</td>
+      </tr>
+      <tr>
+        <td>16</td><td class="td-key">모터1 역방향 / 모터1 정방향</td>
+        <td class="td-range">역방향/정방향</td><td class="td-range">토글</td><td class="td-default">역방향</td>
+        <td class="td-desc">모터1 회전 방향 반전. 좌회전 버튼(+)으로 토글. "역방향"=반전활성, "정방향"=정방향.</td>
+      </tr>
+      <tr>
+        <td>17</td><td class="td-key">모터2 역방향 / 모터2 정방향</td>
+        <td class="td-range">역방향/정방향</td><td class="td-range">토글</td><td class="td-default">정방향</td>
+        <td class="td-desc">모터2 회전 방향 반전. 차동 구동 반대편 모터의 방향을 반전시킵니다.</td>
+      </tr>
+      <tr>
+        <td>18</td><td class="td-key">방향트림</td>
+        <td class="td-range">-1.0~1.0</td><td class="td-range">0.1</td><td class="td-default">1.0</td>
+        <td class="td-desc">
+          회전 시 <strong>내측 모터 속도 배율</strong> 트림:<br>
+          <strong>+1.0</strong> = 내측 모터 속도 그대로 (100%)<br>
+          <strong>0.0</strong> = 내측 모터 정지 (탱크 회전)<br>
+          <strong>-1.0</strong> = 내측 모터 역회전 (제자리 스핀)<br>
+          <em>전진/후진 회전 방향 모두 동일하게 내측 모터에 적용됩니다.</em>
+        </td>
+      </tr>
+      <tr>
+        <td>19</td><td class="td-key">모터좌우 / 모터정상</td>
+        <td class="td-range">교체/정상</td><td class="td-range">토글</td><td class="td-default">정상</td>
+        <td class="td-desc">좌/우 모터 채널 교체. CAN 명령의 모터1↔모터2를 서로 바꿉니다. 배선 반대 연결 시 물리 배선 없이 소프트웨어로 수정 가능.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">페이지 5/5 – Battery / IMU (배터리 경고 / IMU 영점)</div>
+  <table>
+    <thead><tr><th>#</th><th>항목</th><th>범위</th><th>스텝</th><th>기본값</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>20</td><td class="td-key">충전경고</td>
+        <td class="td-range">5~50 %</td><td class="td-range">1%</td><td class="td-default">20%</td>
+        <td class="td-desc">배터리 SOC가 이 값 이하로 30초 이상 지속 시 저전압 경보 발령.</td>
+      </tr>
+      <tr>
+        <td>21</td><td class="td-key">충전지속</td>
+        <td class="td-range">10~120 s</td><td class="td-range">10s</td><td class="td-default">30s</td>
+        <td class="td-desc">저전압 경보 발령에 필요한 최소 연속 유지 시간(초). 순간 전압 강하 무시.</td>
+      </tr>
+      <tr>
+        <td>22</td><td class="td-key">볼륨옵셋</td>
+        <td class="td-range">5~50 %</td><td class="td-range">1%</td><td class="td-default">20%</td>
+        <td class="td-desc">모터 최소 구동 PWM 오프셋. 스로틀 입력 시 정지에서 바로 움직이도록 초기 PWM을 보정.</td>
+      </tr>
+      <tr>
+        <td>23</td><td class="td-key">IMU영점</td>
+        <td class="td-range">—</td><td class="td-range">—</td><td class="td-default">—</td>
+        <td class="td-desc">
+          <strong>IMU 자동 영점 조정.</strong> UP 또는 DOWN 버튼을 누르면 즉시 실행됩니다.<br>
+          현재 Pitch/Roll 표시값을 읽어 P보정·R보정을 자동 계산하고 NVS에 저장합니다.<br>
+          <strong>사용법:</strong>
+          <ol style="margin:4px 0 0 16px; font-size:0.9em;">
+            <li>PCB를 최종 장착 위치에 고정하고 <strong>평지</strong>에 놓는다.</li>
+            <li>설정 메뉴에서 <strong>IMU영점</strong> 항목으로 이동.</li>
+            <li>UP 또는 DOWN 버튼을 누른다 → P보정·R보정 자동 설정 &amp; 저장.</li>
+            <li>설정 메뉴를 나와 화면 2에서 Pitch/Roll이 <strong>0°에 근접</strong>하는지 확인.</li>
+          </ol>
+          <span style="font-size:0.85em; color:#f90;">⚠ 반드시 평지에서 실행하십시오. 기울어진 상태에서 실행하면 경보 기준이 틀어집니다.</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 9. 경보 및 안전 ═══════ -->
+<div class="section" id="alarms">
+  <div class="section-title">9. 경보 및 안전 기능</div>
+
+  <div class="subsection-title">하단 상태 아이콘 (화면 1 y=270)</div>
+  <div class="icon-legend">
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#00ff00;">⊕</div>
+      <div class="icon-text"><strong>CAN 통신</strong><span>녹색=연결 / 회색=끊김</span></div>
+    </div>
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#888;">⬡</div>
+      <div class="icon-text"><strong>장애물 감지</strong><span>활성=적색 / 없음=회색</span></div>
+    </div>
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#888;">△</div>
+      <div class="icon-text"><strong>기울기 경보</strong><span>경사 초과=적색 점멸 / 정상=회색</span></div>
+    </div>
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#00ff00;">☔</div>
+      <div class="icon-text"><strong>방제(분무)</strong><span>분무 ON=녹색 / OFF=회색</span></div>
+    </div>
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#888;">🔒</div>
+      <div class="icon-text"><strong>비상 브레이크</strong><span>비상 ON=적색 / 정상=회색</span></div>
+    </div>
+    <div class="icon-item">
+      <div class="icon-symbol" style="color:#00ff00;">🔋</div>
+      <div class="icon-text"><strong>배터리</strong><span>SOC별 색상, 충전필요 시 점멸</span></div>
+    </div>
+  </div>
+
+  <div class="subsection-title">경보 조건 및 동작</div>
+  <table>
+    <thead><tr><th>경보 종류</th><th>발생 조건</th><th>시스템 동작</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="td-key">기울기 경보</td>
+        <td>Pitch 또는 Roll이 설정값(경사각도) 이상으로 3초 유지</td>
+        <td>화면 1에 경보 오버레이 팝업, 기울기 아이콘 점멸, 부저 경보음</td>
+      </tr>
+      <tr>
+        <td class="td-key">FET 온도 경보</td>
+        <td>FET 온도 > 설정(FET온도)</td>
+        <td>화면 1에 "FET 온도 경보" 오버레이, 속도 제한 적용</td>
+      </tr>
+      <tr>
+        <td class="td-key">모터 온도 경보</td>
+        <td>모터 온도 > 설정(모터온도)</td>
+        <td>화면 1에 "모터 온도 경보" 오버레이, 속도 제한 적용</td>
+      </tr>
+      <tr>
+        <td class="td-key">과전류 경보</td>
+        <td>전류 > 설정(전류)</td>
+        <td>화면 1에 "과전류 경보" 오버레이</td>
+      </tr>
+      <tr>
+        <td class="td-key">저전압 경보</td>
+        <td>
+          SOC ≤ 설정값(기본 20%) 상태가 <strong>30초 연속</strong> 지속<br>
+          <span style="font-size:0.85em; color:#aaa;">※ 순간적인 부하에 의한 전압 강하는 30초 미만이면 무시</span>
+        </td>
+        <td>
+          화면 1에 저전압 경보 오버레이, 배터리 아이콘 점멸, 부저 2초 주기 경보음<br>
+          <strong>해제 조건:</strong> SOC가 기준값 초과 상태를 <strong>10초 연속</strong> 유지 시 자동 해제<br>
+          <span style="font-size:0.85em; color:#aaa;">※ 부하 제거 후 순간 회복만으로는 해제되지 않음</span>
+        </td>
+      </tr>
+      <tr>
+        <td class="td-key">장애물 경고</td>
+        <td>전방 거리 ≤ 장애경고(1.0m 기본)</td>
+        <td>전진 속도 비례 감속, 장애물 아이콘 점등</td>
+      </tr>
+      <tr>
+        <td class="td-key">장애물 정지</td>
+        <td>전방 거리 ≤ 장애정지(0.3m 기본)</td>
+        <td><strong>전진 명령 완전 차단</strong> (후진은 가능)</td>
+      </tr>
+      <tr>
+        <td class="td-key">비상정지</td>
+        <td>비상정지 스위치 개방, 또는 VCU bisang 플래그</td>
+        <td><strong>즉시 모터 정지</strong>, 빨간 오버레이, 브레이크 릴레이 ON</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 10. OTA 업데이트 ═══════ -->
+<div class="section" id="ota">
+  <div class="section-title">10. OTA 펌웨어 업데이트</div>
+  <p>콘솔보드는 Wi-Fi 기반 OTA(Over-The-Air) 업데이트를 지원합니다.
+  업데이트 중에는 CAN 명령이 중단되어 차량이 정지 상태로 유지됩니다.</p>
+
+  <div class="subsection-title">업데이트 절차</div>
+  <ol class="steps">
+    <li><div class="step-body">
+      <div class="step-title">PC와 동일 Wi-Fi 네트워크 연결</div>
+      <div class="step-desc">콘솔보드 Wi-Fi에 PC를 연결합니다. 기본 IP: <code>192.168.0.111</code></div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">PlatformIO OTA 업로드 실행</div>
+      <div class="step-desc">
+        VS Code 태스크 <code>PIO: OTA Upload (Safe)</code> 실행, 또는 터미널:<br>
+        <code>platformio run -e esp32dev-ota -t upload</code>
+      </div>
+    </div></li>
+    <li><div class="step-body">
+      <div class="step-title">완료 및 재부팅</div>
+      <div class="step-desc">업로드 완료 후 ESP32가 자동 재부팅되며 새 펌웨어가 적용됩니다.</div>
+    </div></li>
+  </ol>
+
+  <div class="alert alert-warning">
+    ⚠️ OTA 업데이트 중 전원을 끄거나 Wi-Fi를 끊으면 업데이트가 실패합니다.
+    실패 시 이전 펌웨어로 자동 롤백됩니다 (듀얼 파티션 OTA 구조).
+  </div>
+</div>
+
+<!-- ═══════ 11. 기술 사양 ═══════ -->
+<div class="section" id="specs">
+  <div class="section-title">11. 기술 사양</div>
+  <table>
+    <thead><tr><th>항목</th><th>사양</th></tr></thead>
+    <tbody>
+      <tr><td class="td-key">MCU</td><td>Espressif ESP32-WROOM-32 (Xtensa Dual-core 240MHz, Wi-Fi / BT)</td></tr>
+      <tr><td class="td-key">디스플레이</td><td>2.8인치 ST7789 TFT LCD, 240×320 px, 65K 컬러, SPI 인터페이스</td></tr>
+      <tr><td class="td-key">LCD SPI 핀</td><td>CS=GPIO5, DC=GPIO4, RST=GPIO15, MOSI=GPIO23, SCLK=GPIO18</td></tr>
+      <tr><td class="td-key">버튼 인터페이스</td><td>NXP PCA9555 I2C GPIO 확장 칩, 주소=0x21, SDA=GPIO32, SCL=GPIO19</td></tr>
+      <tr><td class="td-key">CAN 통신</td><td>500kbps, TX=GPIO21, RX=GPIO22 (100ms 주기 명령)</td></tr>
+      <tr><td class="td-key">IMU (기울기)</td><td>MPU6050 6축 IMU, I2C 주소=0x68</td></tr>
+      <tr><td class="td-key">설정 저장</td><td>ESP32 NVS Flash 파티션, 네임스페이스 "drvcfg", 20개 파라미터</td></tr>
+      <tr><td class="td-key">OTA 업데이트</td><td>Wi-Fi HTTP OTA, 기본 IP=192.168.0.111, 듀얼 파티션 롤백</td></tr>
+      <tr><td class="td-key">UI 갱신 주기</td><td>200ms (CAN 명령: 100ms)</td></tr>
+    </tbody>
+  </table>
+
+  <div class="subsection-title">플래시 메모리 맵</div>
+  <table>
+    <thead><tr><th>파티션</th><th>주소</th><th>내용</th></tr></thead>
+    <tbody>
+      <tr><td class="td-key">bootloader</td><td><code>0x001000</code></td><td>ESP32 1차 부트로더</td></tr>
+      <tr><td class="td-key">partitions</td><td><code>0x008000</code></td><td>파티션 테이블</td></tr>
+      <tr><td class="td-key">boot_app0</td><td><code>0x00E000</code></td><td>OTA 파티션 선택 데이터</td></tr>
+      <tr><td class="td-key">NVS</td><td><code>0x009000</code> (크기 0x5000)</td><td>설정값 영구 저장</td></tr>
+      <tr><td class="td-key">firmware</td><td><code>0x010000</code></td><td>애플리케이션 펌웨어 (OTA 파티션)</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ═══════ 12. 문제 해결 ═══════ -->
+<div class="section" id="troubleshooting">
+  <div class="section-title">12. 문제 해결</div>
+  <table>
+    <thead><tr><th>증상</th><th>원인</th><th>해결 방법</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="td-key">LCD 화면이 켜지지 않음</td>
+        <td>전원 미공급 / SPI 배선 불량</td>
+        <td>전원 및 LCD 핀(GPIO5/4/15/23/18) 배선 확인</td>
+      </tr>
+      <tr>
+        <td class="td-key">⊕ 통신 아이콘이 회색</td>
+        <td>CAN 버스 연결 불량 / VCU 전원 꺼짐</td>
+        <td>CAN 케이블(GPIO21/22), VCU 전원, 종단 저항(120Ω) 확인</td>
+      </tr>
+      <tr>
+        <td class="td-key">버튼을 눌러도 차량이 반응 없음</td>
+        <td>①비상정지 스위치 미누름<br>②설정 메뉴 활성 상태</td>
+        <td>①비상정지 스위치 눌림 확인<br>②정보/설정 버튼 짧게 눌러 메뉴 종료</td>
+      </tr>
+      <tr>
+        <td class="td-key">차량이 반대 방향으로 움직임</td>
+        <td>모터 방향 설정 오류 / 역결선</td>
+        <td>설정메뉴 → 모터1/모터2 역방향 토글, 또는 모터좌우 설정 변경</td>
+      </tr>
+      <tr>
+        <td class="td-key">기울기 경보가 항상 표시됨</td>
+        <td>MPU6050 오프셋 오차</td>
+        <td>설정메뉴 → P보정/R보정 조정</td>
+      </tr>
+      <tr>
+        <td class="td-key">설정 메뉴가 열리지 않음</td>
+        <td>전진/후진 버튼 눌림 상태 / 비상정지 개방</td>
+        <td>모든 주행 버튼 모두 놓고 비상정지 스위치 누른 채 1초 이상 누름</td>
+      </tr>
+      <tr>
+        <td class="td-key">배터리 게이지가 항상 0 또는 --</td>
+        <td>CAN 수신 없음 (VCU 통신 끊김)</td>
+        <td>CAN 통신 연결 상태 확인</td>
+      </tr>
+      <tr>
+        <td class="td-key">OTA 업데이트 실패</td>
+        <td>Wi-Fi 연결 불량 / IP 불일치</td>
+        <td>PC IP 대역(192.168.0.x) 확인, 방화벽 확인, platformio.ini의 upload_port 확인</td>
+      </tr>
+      <tr>
+        <td class="td-key">첫 부팅 시 설정값 이상</td>
+        <td>NVS에 저장된 값 없음 (첫 부팅)</td>
+        <td>정상 동작 — 첫 부팅 시 기본값이 자동 저장됩니다. 설정메뉴에서 필요 시 조정 후 저장.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<hr style="margin: 40px auto; max-width: 960px;">
+<div style="text-align:center; color:#3a4a5a; font-size:0.80rem; padding:20px 20px 40px;">
+  아성 승차용방제기 콘솔보드 사용설명서<br>
+  ESP32 · ST7789 240×320 TFT · CAN 500kbps · MPU6050 · PCA9555
+</div>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>아성 구동 조작 컨트롤러 — 사용설명서</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --bg3: #1f2937;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --cyan: #58a6ff;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --orange: #e3b341;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', 'Noto Sans KR', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  /* ── 상단 헤더 ── */
+  header {
+    background: linear-gradient(135deg, #0d1b2a 0%, #1a2d4a 100%);
+    border-bottom: 2px solid var(--cyan);
+    padding: 32px 40px;
+    text-align: center;
+  }
+  header h1 { font-size: 2rem; color: var(--cyan); letter-spacing: 2px; }
+  header p  { color: var(--text2); margin-top: 6px; font-size: 0.95rem; }
+  .badge {
+    display: inline-block; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 20px; padding: 3px 12px; font-size: 0.78rem; color: var(--text2);
+    margin: 6px 4px 0;
+  }
+
+  /* ── 사이드바 + 컨텐츠 ── */
+  .layout { display: flex; min-height: 100vh; }
+  nav {
+    width: 220px; min-width: 220px; background: var(--bg2);
+    border-right: 1px solid var(--border);
+    padding: 20px 0; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  }
+  nav h3 { padding: 0 16px 8px; font-size: 0.72rem; text-transform: uppercase;
+            letter-spacing: 1px; color: var(--text2); }
+  nav a {
+    display: block; padding: 7px 16px; font-size: 0.85rem;
+    color: var(--text2); text-decoration: none; border-left: 3px solid transparent;
+    transition: all 0.15s;
+  }
+  nav a:hover, nav a.active { color: var(--cyan); border-left-color: var(--cyan); background: rgba(88,166,255,0.07); }
+
+  main { flex: 1; padding: 32px 40px; max-width: 1000px; }
+
+  /* ── 섹션 ── */
+  section { margin-bottom: 52px; }
+  h2 {
+    font-size: 1.4rem; color: var(--cyan); margin-bottom: 16px;
+    padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  h2 .ico { font-size: 1.1rem; }
+  h3 { font-size: 1.05rem; color: var(--text); margin: 20px 0 10px; }
+  p  { color: var(--text2); margin-bottom: 10px; }
+
+  /* ── 표 ── */
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th {
+    background: var(--bg3); color: var(--cyan);
+    padding: 9px 12px; text-align: left;
+    border: 1px solid var(--border);
+  }
+  td { padding: 8px 12px; border: 1px solid var(--border); color: var(--text2); vertical-align: top; }
+  tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+  tr:hover td { background: rgba(88,166,255,0.05); }
+
+  /* ── 카드 ── */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
+  .card {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .card .card-title { font-size: 0.78rem; color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; }
+  .card .card-val { font-size: 1.3rem; font-weight: bold; color: var(--cyan); margin-top: 4px; }
+  .card .card-desc { font-size: 0.8rem; color: var(--text2); margin-top: 4px; }
+
+  /* ── 콜아웃 박스 ── */
+  .callout {
+    border-radius: 6px; padding: 12px 16px; margin: 12px 0;
+    display: flex; gap: 10px; align-items: flex-start;
+    font-size: 0.88rem;
+  }
+  .callout-icon { font-size: 1.1rem; line-height: 1.4; flex-shrink: 0; }
+  .callout.info  { background: rgba(88,166,255,0.08);  border-left: 4px solid var(--cyan);   }
+  .callout.warn  { background: rgba(210,153,34,0.10);  border-left: 4px solid var(--yellow); }
+  .callout.danger{ background: rgba(248,81,73,0.10);   border-left: 4px solid var(--red);    }
+  .callout.ok    { background: rgba(63,185,80,0.08);   border-left: 4px solid var(--green);  }
+  .callout p { margin: 0; color: var(--text); }
+
+  /* ── 버튼 키 표시 ── */
+  kbd {
+    display: inline-block; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 4px; padding: 2px 8px; font-size: 0.82rem; color: var(--text);
+    font-family: monospace;
+  }
+  .combo { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .combo span { color: var(--text2); font-size: 0.8rem; }
+
+  /* ── 코드 ── */
+  code {
+    background: var(--bg3); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 4px; font-size: 0.85rem; color: var(--orange);
+  }
+
+  /* ── 컬러 태그 ── */
+  .tag {
+    display: inline-block; padding: 1px 8px; border-radius: 10px;
+    font-size: 0.78rem; font-weight: bold;
+  }
+  .tag-green  { background: rgba(63,185,80,0.15);  color: var(--green);  }
+  .tag-red    { background: rgba(248,81,73,0.15);  color: var(--red);    }
+  .tag-cyan   { background: rgba(88,166,255,0.15); color: var(--cyan);   }
+  .tag-yellow { background: rgba(210,153,34,0.15); color: var(--yellow); }
+  .tag-purple { background: rgba(188,140,255,0.15);color: var(--purple); }
+
+  /* ── 화면 레이아웃 시뮬레이션 ── */
+  .screen {
+    background: #000; border: 3px solid #333; border-radius: 6px;
+    width: 200px; height: 267px; font-size: 0.68rem; font-family: monospace;
+    padding: 4px; color: #0ff; line-height: 1.5; flex-shrink: 0;
+    position: relative; overflow: hidden;
+  }
+  .screen-row { border-bottom: 1px solid #1a1a1a; padding: 2px 0; }
+  .screen-row.sep { border-bottom: 1px solid #333; }
+  .screen-title { text-align: center; color: #888; }
+  .screen-green { color: #0f0; }
+  .screen-red   { color: #f00; }
+  .screen-yellow{ color: #ff0; }
+  .screen-wrap { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; margin: 12px 0; }
+
+  /* ── 핀아웃 그리드 ── */
+  .pin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin: 12px 0; }
+  .pin-item {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; font-size: 0.82rem;
+  }
+  .pin-item .pin-name { color: var(--cyan); font-weight: bold; }
+  .pin-item .pin-gpio { color: var(--text2); font-size: 0.75rem; }
+  .pin-item .pin-desc { color: var(--text); font-size: 0.8rem; margin-top: 2px; }
+
+  /* ── 반응형 ── */
+  @media (max-width: 768px) {
+    nav { display: none; }
+    main { padding: 20px 16px; }
+    header { padding: 20px 16px; }
+    header h1 { font-size: 1.4rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ 아성 구동 조작 컨트롤러</h1>
+  <p>차량 구동 컨트롤러 인터페이스 — 사용설명서</p>
+  <div>
+    <span class="badge">Rev 1.0</span>
+    <span class="badge">ESP32 Arduino</span>
+    <span class="badge">ILI9341 LCD</span>
+    <span class="badge">CAN 500kbps</span>
+    <span class="badge">ESP-NOW</span>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- 사이드 네비 -->
+  <nav>
+    <h3>목차</h3>
+    <a href="#overview">1. 개요</a>
+    <a href="#hardware">2. 하드웨어 사양</a>
+    <a href="#buttons">3. 버튼 기능</a>
+    <a href="#modes">4. 운영 모드</a>
+    <a href="#display">5. LCD 화면</a>
+    <a href="#setting">6. 설정 메뉴</a>
+    <a href="#drive">7. 주행 제어</a>
+    <a href="#relay">8. 릴레이 출력</a>
+    <a href="#can">9. CAN 통신</a>
+    <a href="#espnow">10. ESP-NOW 무선</a>
+    <a href="#alarm">11. 경보 시스템</a>
+    <a href="#nvs">12. NVS 저장 항목</a>
+    <a href="#trouble">13. 문제 해결</a>
+    <a href="#emb">7-2. EMB 전자브레이크</a>
+  </nav>
+
+  <main>
+
+    <!-- 1. 개요 -->
+    <section id="overview">
+      <h2><span class="ico">📋</span> 1. 개요</h2>
+      <p>본 장치는 ESP32 기반의 차량 구동 컨트롤러 인터페이스입니다. ILI9341 240×320 LCD와 PCA9555 I2C GPIO 확장기를 통해 10개의 버튼 입력을 처리하며, CAN 버스 및 ESP-NOW 무선 통신으로 차량을 제어합니다.</p>
+
+      <div class="cards">
+        <div class="card">
+          <div class="card-title">프로세서</div>
+          <div class="card-val">ESP32</div>
+          <div class="card-desc">Dual-core 240MHz</div>
+        </div>
+        <div class="card">
+          <div class="card-title">LCD</div>
+          <div class="card-val">240×320</div>
+          <div class="card-desc">ILI9341 SPI, 세로형</div>
+        </div>
+        <div class="card">
+          <div class="card-title">버튼</div>
+          <div class="card-val">10개</div>
+          <div class="card-desc">PCA9555 I2C 확장기</div>
+        </div>
+        <div class="card">
+          <div class="card-title">통신</div>
+          <div class="card-val">CAN + WiFi</div>
+          <div class="card-desc">500kbps / ESP-NOW</div>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>본 장치는 <strong>유선 CAN 모드</strong>와 <strong>무선 ESP-NOW 모드</strong> 두 가지로 동작합니다. 전원 투입 후 이전에 저장된 모드로 자동 부팅됩니다.</p>
+      </div>
+    </section>
+
+    <!-- 2. 하드웨어 사양 -->
+    <section id="hardware">
+      <h2><span class="ico">🔌</span> 2. 하드웨어 사양</h2>
+
+      <h3>GPIO 핀 배치</h3>
+      <div class="pin-grid">
+        <div class="pin-item"><span class="pin-name">I2C SDA</span><br><span class="pin-gpio">GPIO 32</span><br><span class="pin-desc">PCA9555·MPU6050</span></div>
+        <div class="pin-item"><span class="pin-name">I2C SCL</span><br><span class="pin-gpio">GPIO 19</span><br><span class="pin-desc">PCA9555·MPU6050</span></div>
+        <div class="pin-item"><span class="pin-name">BUZZER</span><br><span class="pin-gpio">GPIO 25</span><br><span class="pin-desc">PWM 부저</span></div>
+        <div class="pin-item"><span class="pin-name">CAN TX</span><br><span class="pin-gpio">GPIO 21</span><br><span class="pin-desc">TWAI 500kbps</span></div>
+        <div class="pin-item"><span class="pin-name">CAN RX</span><br><span class="pin-gpio">GPIO 22</span><br><span class="pin-desc">TWAI 500kbps</span></div>
+        <div class="pin-item"><span class="pin-name">PAN1 (쓰로틀)</span><br><span class="pin-gpio">GPIO 36</span><br><span class="pin-desc">엄지 쓰로틀 ADC</span></div>
+        <div class="pin-item"><span class="pin-name">PAN2 (BDI)</span><br><span class="pin-gpio">GPIO 39</span><br><span class="pin-desc">보조 쓰로틀 ADC</span></div>
+        <div class="pin-item"><span class="pin-name">PAN3 (JVR1)</span><br><span class="pin-gpio">GPIO 34</span><br><span class="pin-desc">조이스틱 X축</span></div>
+        <div class="pin-item"><span class="pin-name">PAN4 (JVR2)</span><br><span class="pin-gpio">GPIO 35</span><br><span class="pin-desc">조이스틱 Y축</span></div>
+      </div>
+
+      <h3>I2C 장치</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>장치</th><th>I2C 주소</th><th>기능</th></tr>
+          <tr><td>PCA9555</td><td><code>0x20</code></td><td>10채널 버튼 입력 확장기 (400kHz)</td></tr>
+          <tr><td>MPU6050</td><td><code>0x68</code></td><td>6축 IMU (피치·롤·요·가속도)</td></tr>
+          <tr><td>PiSugar</td><td><code>0x57</code></td><td>배터리 관리 IC (RF 모드 전용)</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. 버튼 기능 -->
+    <section id="buttons">
+      <h2><span class="ico">🕹️</span> 3. 버튼 기능</h2>
+      <p>PCA9555 GPIO 확장기의 INPUT_PORT_0(IOI_0~IOI_7), INPUT_PORT_1(IOI_8, IOI_9)에 연결되며 모두 active-LOW (풀업) 방식입니다.</p>
+
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>버튼 ID</th><th>이름</th><th>IOI 핀</th>
+            <th>단기 누름</th><th>장기 누름</th><th>특이사항</th>
+          </tr>
+          <tr>
+            <td><code>BTN_SELECT</code></td><td><strong>SELECT</strong><br>(중앙)</td><td>IOI_0</td>
+            <td>모드별 선택/확인</td>
+            <td>5초: 페어링 모드 진입 (RF 모드)</td>
+            <td>콤보 키 기준점</td>
+          </tr>
+          <tr>
+            <td><code>BTN_DOWN</code></td><td><strong>DOWN</strong></td><td>IOI_1</td>
+            <td>후진/메뉴 아래</td><td>—</td><td>스위치 모드: RR 신호</td>
+          </tr>
+          <tr>
+            <td><code>BTN_RIGHT</code></td><td><strong>RIGHT</strong></td><td>IOI_2</td>
+            <td>우회전/값 증가</td><td>—</td><td>설정 메뉴: 값 +</td>
+          </tr>
+          <tr>
+            <td><code>BTN_LEFT</code></td><td><strong>LEFT</strong></td><td>IOI_3</td>
+            <td>좌회전/값 감소</td><td>—</td><td>설정 메뉴: 값 −</td>
+          </tr>
+          <tr>
+            <td><code>BTN_UP</code></td><td><strong>UP</strong></td><td>IOI_4</td>
+            <td>전진/메뉴 위 / 비상 해제</td><td>—</td><td>NC 스위치 — 비상정지 신호</td>
+          </tr>
+          <tr>
+            <td><code>BTN_5</code></td><td><strong>크루즈</strong></td><td>IOI_5</td>
+            <td>크루즈 ON/OFF<br>설정 메뉴: 다음 항목↓</td><td>—</td><td>설정 중: BTN_DOWN 대체</td>
+          </tr>
+          <tr>
+            <td><code>BTN_6_INFO</code></td><td><strong>INFO/SETUP</strong></td><td>IOI_6</td>
+            <td>페이지 1 ↔ 2 전환</td>
+            <td><strong>1초: 설정 메뉴 진입</strong><br>설정 중 릴리즈: 저장 후 종료</td>
+            <td>SETUP 전용 버튼</td>
+          </tr>
+          <tr>
+            <td><code>BTN_8</code></td><td>예약</td><td>IOI_8</td><td>—</td><td>—</td><td>미사용</td>
+          </tr>
+          <tr>
+            <td><code>BTN_9</code></td><td>예약</td><td>IOI_9</td><td>—</td><td>—</td><td>미사용</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>조합 키 (콤보)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>조합</th><th>유지 시간</th><th>동작</th></tr>
+          <tr>
+            <td>
+              <div class="combo"><kbd>SELECT</kbd> <span>+</span> <kbd>LEFT</kbd> <span>+</span> <kbd>RIGHT</kbd></div>
+            </td>
+            <td><span class="tag tag-cyan">0.5초 이상</span></td>
+            <td>설정 모드 진입 (espCan 전용)</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="combo"><kbd>SELECT</kbd> <span>+</span> <kbd>LEFT</kbd> <span>+</span> <kbd>RIGHT</kbd></div>
+            </td>
+            <td><span class="tag tag-yellow">3초 이상</span></td>
+            <td>페어링 모드 진입</td>
+          </tr>
+          <tr>
+            <td><kbd>SELECT</kbd> 단독</td>
+            <td><span class="tag tag-red">5초 이상</span></td>
+            <td>페어링 모드 진입 (RF 무선 모드)</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="callout-icon">⚠️</span>
+        <p><strong>BTN_UP (IOI_4)</strong>는 NC(Normal Close) 방식입니다. 버튼이 <u>눌리지 않은</u> 상태가 "비상 정지 해제"이며, 버튼을 누르면 비상 정지가 활성화됩니다.</p>
+      </div>
+    </section>
+
+    <!-- 4. 운영 모드 -->
+    <section id="modes">
+      <h2><span class="ico">⚙️</span> 4. 운영 모드</h2>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>모드</th><th>이름</th><th>통신 방식</th><th>주요 기능</th></tr>
+          <tr>
+            <td><code>0</code></td>
+            <td><span class="tag tag-yellow">YBCAR_SELECT</span></td>
+            <td>—</td>
+            <td>모드 선택 화면. UP/DOWN으로 항목 선택, SELECT로 확인</td>
+          </tr>
+          <tr>
+            <td><code>1</code></td>
+            <td><span class="tag tag-cyan">LINE_REMOCON</span></td>
+            <td>CAN 500kbps</td>
+            <td>유선 제어, 설정 메뉴, CAN 센서 데이터 수신, ESP-NOW 브로드캐스트</td>
+          </tr>
+          <tr>
+            <td><code>2</code></td>
+            <td><span class="tag tag-green">RF_REMOCON</span></td>
+            <td>ESP-NOW WiFi</td>
+            <td>무선 제어, PiSugar 배터리 표시, 페어링 기능, RSSI 표시</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>모드 전환 방법</h3>
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>
+          전원 투입 시 NVS에 저장된 마지막 모드로 자동 시작됩니다.<br>
+          모드 변경은 <strong>설정 메뉴 → 시스템 설정</strong> 또는 SELECT+LEFT+RIGHT 0.5초 콤보로 진입 가능합니다.<br>
+          선택된 모드는 <code>NVS "ybcar" / "mode"</code> 키에 저장됩니다.
+        </p>
+      </div>
+
+      <h3>입력 제어 방식</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>방식</th><th>설정값</th><th>제어 방법</th></tr>
+          <tr>
+            <td><span class="tag tag-yellow">스위치 모드</span></td>
+            <td><code>use_joystic = 0</code></td>
+            <td>BTN_DOWN(후진) · BTN_UP(전진) · BTN_LEFT(좌) · BTN_RIGHT(우) 버튼으로 ON/OFF 제어</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-cyan">조이스틱 모드</span></td>
+            <td><code>use_joystic = 1</code></td>
+            <td>PAN1(GPIO36) · PAN3~4(GPIO34/35) 아날로그 입력으로 부드러운 가감속 제어</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. LCD 화면 -->
+    <section id="display">
+      <h2><span class="ico">🖥️</span> 5. LCD 화면</h2>
+      <p>ILI9341 240×320px 세로형 LCD. <kbd>BTN_6_INFO</kbd> 단기 누름으로 페이지 1 ↔ 2를 전환합니다.</p>
+
+      <div class="screen-wrap">
+
+        <!-- Page 1 시뮬레이션 -->
+        <div>
+          <h3 style="margin-bottom:8px;">Page 1 — 주행 화면</h3>
+          <div class="screen">
+            <div class="screen-row screen-title">🔗 아이콘&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;R1.0 04/14</div>
+            <div class="screen-row sep">&nbsp;</div>
+            <div class="screen-row" style="text-align:center;font-size:1.6em;color:#0f0;">▲ 전진</div>
+            <div class="screen-row sep">&nbsp;</div>
+            <div class="screen-row screen-title" style="font-size:1.1em;color:#fff;">속도 (km/h)</div>
+            <div class="screen-row" style="text-align:center;font-size:2em;color:#0f0;">12.5</div>
+            <div class="screen-row sep">&nbsp;</div>
+            <div class="screen-row">배터리 [████████░░] 80%</div>
+            <div class="screen-row">속도제한 [████░░░░░░] 40%</div>
+            <div class="screen-row sep">&nbsp;</div>
+            <div class="screen-row screen-green">01년 02개월 15일</div>
+            <div class="screen-row screen-green">03시간 24분 18초</div>
+            <div class="screen-row sep">&nbsp;</div>
+            <div class="screen-row screen-title">CAN ● / RF ○</div>
+          </div>
+          <div style="margin-top:8px;font-size:0.8rem;color:var(--text2);">
+            ※ 아이콘: 🔗=유선, 📡=무선
+          </div>
+        </div>
+
+        <!-- Page 2 시뮬레이션 -->
+        <div>
+          <h3 style="margin-bottom:8px;">Page 2 — 센서 정보</h3>
+          <div class="screen">
+            <div class="screen-row screen-title">[ 센서정보 ]</div>
+            <div class="screen-row sep">───────────────────</div>
+            <div class="screen-row">모터: <span class="screen-yellow">45°C</span>&nbsp; FET: <span class="screen-yellow">38°C</span></div>
+            <div class="screen-row">V: <span class="screen-green">25.2V</span>&nbsp;&nbsp; A: <span class="screen-yellow">3.2A</span></div>
+            <div class="screen-row sep">───────────────────</div>
+            <div class="screen-row screen-title screen-yellow">스위치모드</div>
+            <div class="screen-row">Pitch: <span class="screen-green">+2.1°</span> Roll: <span class="screen-green">-0.5°</span></div>
+            <div class="screen-row">장애물: <span class="screen-green">0.85m</span></div>
+            <div class="screen-row">FNR: <span class="screen-green">전진</span>&nbsp; TURN: <span style="color:#0ff">우</span></div>
+            <div class="screen-row">V1: 0.52 V2: 0.48 L: 0.80</div>
+            <div class="screen-row">비상: <span class="screen-red">--</span>&nbsp; 클루즈: <span class="screen-green">ON</span></div>
+            <div class="screen-row screen-title" style="color:#0ff">DAD:300/0.02/0.02</div>
+            <div class="screen-row sep">───────────────────</div>
+            <div class="screen-row">좌 1200 &nbsp;&nbsp;&nbsp; 우 1185</div>
+            <div class="screen-row sep">───────────────────</div>
+            <div class="screen-row">L  65% &nbsp;&nbsp;&nbsp;&nbsp; R  64%</div>
+          </div>
+          <div style="margin-top:8px;font-size:0.8rem;color:var(--text2);">
+            DAD: 제동지연(ms) / 가속률 / 감속률
+          </div>
+        </div>
+      </div>
+
+      <h3>Page 2 표시 항목 상세</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>행</th><th>항목</th><th>설명</th></tr>
+          <tr><td>ROW1</td><td>모터°C / FET°C</td><td>좌: 모터 온도, 우: FET 온도</td></tr>
+          <tr><td>ROW2</td><td>V / A</td><td>좌: 배터리 전압, 우: 전류</td></tr>
+          <tr><td>ROW3B</td><td>모드명</td><td>스위치모드(황색) / 조이스틱모드(청색)</td></tr>
+          <tr><td>ROW4</td><td>Pitch / Roll</td><td>IMU 기울기 각도 (°)</td></tr>
+          <tr><td>ROW4B</td><td>장애물</td><td>전방 거리(m), 미감지 시 "--"</td></tr>
+          <tr><td>ROW5</td><td>FNR / TURN</td><td>전진·후진·중립 / 좌·우·--</td></tr>
+          <tr><td>ROW5B</td><td>V1 / V2 / L</td><td>조이스틱 X, Y, 속도 제한값 (0.00~1.00)</td></tr>
+          <tr><td>ROW5C</td><td>비상 / 클루즈</td><td>비상 정지 상태 / 크루즈 ON·OFF</td></tr>
+          <tr><td>ROW5D</td><td>DAD</td><td>제동지연(ms) / 가속률 / 감속률</td></tr>
+          <tr><td>ROW6</td><td>좌/우 RPM</td><td>모터 회전수 (rpm)</td></tr>
+          <tr><td>ROW7</td><td>L/R PWM</td><td>CAN 전송 모터 출력 PWM (-1000~1000)</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. 설정 메뉴 -->
+    <section id="setting">
+      <h2><span class="ico">🔧</span> 6. 설정 메뉴</h2>
+
+      <h3>진입 조건 및 방법</h3>
+      <div class="callout warn">
+        <span class="callout-icon">⚠️</span>
+        <p>
+          설정 메뉴 진입은 아래 조건이 <strong>모두</strong> 충족되어야 합니다:<br>
+          &bull; 비상 정지가 <strong>해제</strong> 상태 (BTN_UP 미누름)<br>
+          &bull; 스위치 모드: FNR이 <strong>중립</strong> (전진/후진 중 진입 불가)<br>
+          &bull; 조이스틱 모드: 항상 진입 가능
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>조작</th><th>동작</th></tr>
+          <tr>
+            <td><kbd>BTN_6_INFO</kbd> 1초 이상 누름</td>
+            <td>설정 메뉴 진입 (비프음 1회)</td>
+          </tr>
+          <tr>
+            <td>설정 메뉴 중 <kbd>BTN_6_INFO</kbd> 릴리즈</td>
+            <td>설정 저장(NVS) + 메뉴 종료</td>
+          </tr>
+          <tr>
+            <td><kbd>BTN_LEFT</kbd> / <kbd>BTN_RIGHT</kbd></td>
+            <td>선택 항목 값 감소 / 증가</td>
+          </tr>
+          <tr>
+            <td><kbd>BTN_5</kbd> (크루즈키)</td>
+            <td>다음 항목으로 커서 이동 (↓)</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>CAN 설정 항목 (NVS namespace: <code>"ybcar"</code>)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>메뉴 항목</th><th>NVS 키</th><th>기본값</th><th>범위/단위</th><th>설명</th></tr>
+          <tr><td>구동 전압</td><td><code>battV</code></td><td>4800</td><td>cV (1/100 V)</td><td>배터리 정격 전압</td></tr>
+          <tr><td>최대 전류</td><td><code>limitI</code></td><td>20000</td><td>cA (1/100 A)</td><td>과전류 제한</td></tr>
+          <tr><td>허용 모터 온도</td><td><code>limitMT</code></td><td>90</td><td>°C</td><td>모터 과열 차단 온도</td></tr>
+          <tr><td>허용 FET 온도</td><td><code>limitFT</code></td><td>85</td><td>°C</td><td>FET 과열 차단 온도</td></tr>
+          <tr><td>Low Battery</td><td><code>lowBatt</code></td><td>2300</td><td>cV</td><td>저전압 경고 임계값</td></tr>
+          <tr><td>바퀴 Type</td><td><code>barity</code></td><td>1</td><td>0=궤도, 1=바퀴</td><td>차량 유형</td></tr>
+          <tr><td>MOTOR1 방향</td><td><code>m1pol</code></td><td>0</td><td>0=정방향, 1=역방향</td><td>좌측 모터 극성</td></tr>
+          <tr><td>MOTOR2 방향</td><td><code>m2pol</code></td><td>0</td><td>0=정방향, 1=역방향</td><td>우측 모터 극성</td></tr>
+          <tr><td>Throttle Offset</td><td><code>thrOff</code></td><td>300</td><td>0–1023</td><td>조이스틱 중심 오프셋</td></tr>
+          <tr><td>Throttle Inflec.</td><td><code>thrInf</code></td><td>900</td><td>0–1023</td><td>입력 민감도 변곡점</td></tr>
+          <tr><td>forward</td><td><code>forward</code></td><td>100</td><td>0–100 %</td><td>전진 최대 출력</td></tr>
+          <tr><td>backward</td><td><code>backward</code></td><td>80</td><td>0–100 %</td><td>후진 최대 출력</td></tr>
+          <tr><td>Accel</td><td><code>accel</code></td><td>20</td><td>0–100</td><td>가속 계수</td></tr>
+          <tr><td>Decel</td><td><code>decel</code></td><td>20</td><td>0–100</td><td>감속 계수</td></tr>
+          <tr><td>EMB Delay (ms)</td><td><code>brkDel</code></td><td>100</td><td>0–600 ms</td><td>제동 개시 지연 시간</td></tr>
+          <tr><td>EMB Rate</td><td><code>brkRate</code></td><td>10</td><td>0–100 %</td><td>제동 강도 비율</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. 주행 제어 -->
+    <section id="drive">
+      <h2><span class="ico">🚗</span> 7. 주행 제어</h2>
+
+      <h3>차량 액션 (VEHICLE_ACTION)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>액션</th><th>코드</th><th>버튼 입력</th><th>LCD 표시</th></tr>
+          <tr><td>정지</td><td><code>0</code></td><td>모든 방향 미입력</td><td>⬜ 정지</td></tr>
+          <tr><td>후진</td><td><code>1</code></td><td><kbd>BTN_DOWN</kbd></td><td>▼ 후진</td></tr>
+          <tr><td>우회전 (공회전)</td><td><code>2</code></td><td><kbd>BTN_RIGHT</kbd></td><td>▷ 우회전</td></tr>
+          <tr><td>좌회전 (공회전)</td><td><code>3</code></td><td><kbd>BTN_LEFT</kbd></td><td>◁ 좌회전</td></tr>
+          <tr><td>전진</td><td><code>4</code></td><td><kbd>BTN_UP</kbd></td><td>▲ 전진</td></tr>
+          <tr><td><strong>비상 정지</strong></td><td><code>5</code></td><td>BTN_UP 릴리즈 (NC)</td><td><span style="color:var(--red)">🚨 비상정지</span></td></tr>
+          <tr><td>전진 + 우회전</td><td><code>6</code></td><td><kbd>BTN_UP</kbd> + <kbd>BTN_RIGHT</kbd></td><td>↗ 전진우</td></tr>
+          <tr><td>전진 + 좌회전</td><td><code>7</code></td><td><kbd>BTN_UP</kbd> + <kbd>BTN_LEFT</kbd></td><td>↖ 전진좌</td></tr>
+          <tr><td>후진 + 우회전</td><td><code>8</code></td><td><kbd>BTN_DOWN</kbd> + <kbd>BTN_RIGHT</kbd></td><td>↘ 후진우</td></tr>
+          <tr><td>후진 + 좌회전</td><td><code>9</code></td><td><kbd>BTN_DOWN</kbd> + <kbd>BTN_LEFT</kbd></td><td>↙ 후진좌</td></tr>
+          <tr><td>제자리 회전 (전방)</td><td><code>10</code></td><td>스핀 입력</td><td>↩ 스핀FF</td></tr>
+          <tr><td>제자리 회전 (후방)</td><td><code>11</code></td><td>스핀 입력</td><td>↪ 스핀RR</td></tr>
+        </table>
+      </div>
+
+      <h3>크루즈 제어</h3>
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p><kbd>BTN_5</kbd> 크루즈 입력은 쓰로틀이 0일 때만 속도 제한값(vol_limit)을 사용합니다. 쓰로틀 입력이 있으면 쓰로틀이 우선하며 속도 제한값을 초과하지 않습니다. Page 2 → ROW5C에 "클루즈: ON" 표시.</p>
+      </div>
+
+      <h3>조이스틱 응답 설정 (조이스틱 모드 전용)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>파라미터</th><th>NVS 키</th><th>범위</th><th>기본값</th><th>설명</th></tr>
+          <tr>
+            <td><strong>Expo</strong></td><td><code>expo</code></td><td>1.0 ~ 4.0 (0.1단위)</td><td>2.8</td>
+            <td>조이스틱 입력 감도 곡선 (지수 함수)</td>
+          </tr>
+          <tr>
+            <td><strong>Deadband</strong></td><td><code>deadband</code></td><td>0.01 ~ 0.30 (0.01단위)</td><td>0.05</td>
+            <td>조이스틱 중심 불감대 (입력 무시 구간)</td>
+          </tr>
+          <tr>
+            <td><strong>엑셀(Accel)</strong></td><td><code>accelRate</code></td><td>0.1 ~ 5.0 sec (0.1단위)</td><td>0.5</td>
+            <td>0% → 100% 출력 도달 시간 (작을수록 빠른 출발). VCU EMB 해제 후 실질적인 가속 속도 제어 수단.</td>
+          </tr>
+          <tr>
+            <td><strong>디셀(Decel)</strong></td><td><code>decelRate</code></td><td>0.5 ~ 5.0 sec (0.5단위)</td><td>3.0</td>
+            <td>100% → 0% 출력 감소 시간 (작을수록 급정거)</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3 id="expo-detail">📐 Expo (지수 감도 곡선)</h3>
+      <p>조이스틱 입력값 <code>x</code> (−1.0 ~ +1.0) 을 아래 수식으로 변환합니다:</p>
+      <div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:12px 16px;font-family:monospace;color:var(--orange);margin:8px 0;">
+        output = sign(x) × |x|^expo
+      </div>
+      <div class="table-wrap" style="margin-top:10px;">
+        <table>
+          <tr><th>Expo 값</th><th>조이스틱 50% 입력 시 실제 출력</th><th>특성</th></tr>
+          <tr><td><strong>1.0</strong></td><td>50.0%</td><td>선형 (직선 응답) — 전혀 보정 없음</td></tr>
+          <tr><td><strong>2.0</strong></td><td>25.0%</td><td>중간 민감도 감쇠 — 부드러운 조작</td></tr>
+          <tr><td><strong>2.8</strong> (기본)</td><td>14.2%</td><td>중심 근처 미세 조작 용이, 끝단 응답 양호</td></tr>
+          <tr><td><strong>3.5</strong></td><td>8.8%</td><td>중심부 매우 둔감 — 고속 주행 정밀 제어용</td></tr>
+          <tr><td><strong>4.0</strong></td><td>6.3%</td><td>최대 감쇠 — 중심 거의 반응 없음</td></tr>
+        </table>
+      </div>
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>
+          <strong>Expo가 클수록</strong>: 조이스틱을 조금 움직일 때는 차량이 거의 반응하지 않고, 끝까지 밀었을 때 강하게 반응합니다. 정밀 제어 및 직진 안정성에 유리합니다.<br>
+          <strong>Expo가 1.0 (선형)</strong>: 조이스틱 미세 움직임으로도 즉각 반응하여, 중심 잡기가 어렵고 흔들림이 발생할 수 있습니다.
+        </p>
+      </div>
+
+      <h3 id="accel-decel-detail">⏱ Accel / Decel (가감속 시간)</h3>
+      <p>내부 SlewRate 제한 알고리즘으로 매 CAN 전송 주기(100ms)마다 출력을 <code>1 / (rate × 1000ms) × 100ms</code> 만큼씩 증가/감소시킵니다.</p>
+      <div class="table-wrap">
+        <table>
+          <tr><th>설정값</th><th>0→100% 시간</th><th>특성</th><th>비고</th></tr>
+          <tr><td><strong>0.1 sec</strong></td><td>~100ms (1틱)</td><td>사실상 즉각 반응 — 급출발</td><td>슬루레이트 무의미</td></tr>
+          <tr><td><strong>0.5 sec</strong> (기본)</td><td>~500ms (5틱)</td><td>빠른 출발</td><td></td></tr>
+          <tr><td><strong>1.0 sec</strong></td><td>~1초 (10틱)</td><td>완만한 출발</td><td>권장 최소값</td></tr>
+          <tr><td><strong>2.0 sec</strong></td><td>~2초 (20틱)</td><td>부드러운 출발</td><td>일반 주행 권장</td></tr>
+          <tr><td><strong>3.0~5.0 sec</strong></td><td>~3~5초</td><td>매우 부드러운 출발</td><td>무거운 기체 / 승차감 우선</td></tr>
+        </table>
+      </div>
+      <div class="callout warn">
+        <span class="callout-icon">⚠️</span>
+        <p>
+          <strong>VCU CAN 경로에서 LogRamp는 사용되지 않습니다.</strong> ESP32의 <code>accelRate</code>가 유일한 소프트웨어 가속 제어 수단입니다.<br>
+          크루즈 키(<kbd>BTN_5</kbd>) 동작 시에도 SlewRate가 동일하게 적용됩니다.<br>
+          <strong>Decel</strong>은 버튼/조이스틱을 놓은 후 완전 정지까지의 시간입니다. 너무 작으면 급정거 충격이 발생합니다.
+        </p>
+      </div>
+
+      <h3>누적 주행 시간</h3>
+      <p>PWM 출력 > 10 구간에서 1초씩 누적됩니다. 전원 ON 시 NVS에서 로드하며, PWM이 10 이하로 떨어지는 순간 NVS에 자동 저장됩니다.</p>
+    </section>
+
+    <!-- 7-2. 전자브레이크(EMB) 동작 상세 -->
+    <section id="emb">
+      <h2><span class="ico">🔒</span> 7-2. 전자브레이크(EMB) 동작 상세</h2>
+      <p>VCU(STM32 모터 드라이버)는 내장 전자브레이크(Electromagnetic Brake) 로직을 가집니다. ESP32와 VCU 양쪽의 동작을 이해해야 올바른 출발 타이밍을 설계할 수 있습니다.</p>
+
+      <h3>VCU EMB 해제 조건</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>조건</th><th>VCU 처리</th></tr>
+          <tr>
+            <td>수신된 <code>source_pwm ≤ 0.05</code> (50/1000)</td>
+            <td><code>m_stop_pwm = 1</code> → 정지 플래그 세트</td>
+          </tr>
+          <tr>
+            <td>정지 상태 유지 → <code>brake_delay_timeout</code> 만료</td>
+            <td><code>brake_on_flag = 1</code> → EMB 체결</td>
+          </tr>
+          <tr>
+            <td><strong>source_pwm &gt; 0.10</strong> (110/1000 이상)</td>
+            <td>EMB 즉시 해제 → <code>emb_release_delay = 20틱(200ms)</code> 시작</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>EMB 해제 후 모터 출력까지 타임라인</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>시간</th><th>상태</th><th>모터 출력</th></tr>
+          <tr>
+            <td>t = 0</td>
+            <td>ESP32 kick-start 전송 (<code>_out = 0.11</code>). VCU: source_pwm = 0.11 &gt; 0.10 → EMB 해제, <code>emb_release_delay = 200ms</code> 시작</td>
+            <td class="tag tag-red">차단 (0)</td>
+          </tr>
+          <tr>
+            <td>t = 0 ~ 200ms</td>
+            <td><code>emb_release_delay</code> 카운트다운 (기계식 브레이크 해제 대기). PWM 출력 강제 0.</td>
+            <td class="tag tag-red">차단 (0)</td>
+          </tr>
+          <tr>
+            <td>t = 200ms ~</td>
+            <td><code>emb_softstart_pwm</code>: 0.0 → 1.0 ramping (매 10ms +5%). ESP32 SlewRate에 따라 target이 점진 증가.</td>
+            <td class="tag tag-green">점진 증가</td>
+          </tr>
+          <tr>
+            <td>t ≈ 200~600ms</td>
+            <td>VCU softstart 200ms + ESP32 SlewRate. <strong>체감 가속은 accelRate 설정에 의해 결정.</strong></td>
+            <td class="tag tag-green">SlewRate 곡선</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>Kick-start 동작</h3>
+      <p>정지 상태(<code>_out = 0</code>)에서 처음 전진/후진 입력이 들어오면 SlewRate를 거치지 않고 즉시 <code>_out = 0.11</code>로 점프합니다. 이는 VCU의 EMB 해제 임계값(0.10)을 첫 CAN 패킷에서 확실히 초과시키기 위함입니다.</p>
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>
+          <strong>KICK_MIN = 0.11</strong> (코드 내 상수, VCU <code>STOP_INPUT_PWM = 0.10</code> 기준).<br>
+          kick 이후에는 정상 SlewRate(accelRate 설정)가 적용되어 1.0까지 점진 증가합니다.<br>
+          따라서 <strong>EMB 해제 속도는 kick-start가 보장</strong>하고, <strong>가속 부드러움은 accelRate가 제어</strong>합니다.
+        </p>
+      </div>
+
+      <h3>제동 지연 (brekeDelay)</h3>
+      <p>VCU CAN 수신 buf[2] 값. PWM이 0으로 내려간 후 EMB가 체결되기까지의 대기 시간입니다. 급정거 후 관성 주행 중 브레이크가 잡히지 않도록 하는 안전 딜레이입니다.</p>
+      <div class="table-wrap">
+        <table>
+          <tr><th>설정</th><th>범위</th><th>기본값</th><th>설명</th></tr>
+          <tr>
+            <td>제동지연 (<code>brekeDelay</code>)</td>
+            <td>0 ~ 1000ms (50ms 단위)</td>
+            <td>500ms</td>
+            <td>정지 후 EMB 체결까지의 대기 시간. 0=즉시 체결. CAN buf[2] = brekeDelay / 5.</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. 릴레이 출력 -->
+    <section id="relay">
+      <h2><span class="ico">🔌</span> 8. 릴레이 출력 제어</h2>
+      <p>PCA9555 Port 1 (Pin 10~15, IOO_0~IOO_5)에 연결된 6채널 출력입니다. RELAY_RESERVED(IOO_0)는 Active HIGH, 나머지 5채널은 모두 <strong>부논리 (Active LOW)</strong>로 동작합니다.</p>
+
+      <div class="callout warn">
+        <span class="callout-icon">⚠️</span>
+        <p><strong>부논리 (Active LOW)</strong>: 신호가 <code>0(LOW)</code>일 때 ON, <code>1(HIGH)</code>일 때 OFF입니다.<br>
+        소프트웨어에서 <code>setRelay(channel, true)</code>로 ON을 요청하면 내부에서 자동으로 핀 레벨이 반전됩니다.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>채널</th><th>상수명</th><th>IOO</th><th>PCA9555 핀</th><th>논리 방식</th><th>기능</th></tr>
+          <tr>
+            <td><code>0</code></td><td><code>RELAY_RESERVED</code></td><td>IOO_0</td><td>Pin 10</td>
+            <td><span class="tag tag-cyan">Active HIGH</span></td>
+            <td>내장 부저 (Buzzer 클래스 전용 — Relay 클래스 미제어)</td>
+          </tr>
+          <tr>
+            <td><code>1</code></td><td><code>RELAY_LEFT_SIGNAL</code></td><td>IOO_1</td><td>Pin 11</td>
+            <td><span class="tag tag-yellow">Active LOW ★부논리</span></td>
+            <td>좌측 방향지시등 (IO_SIGNAL.leftSignal)</td>
+          </tr>
+          <tr>
+            <td><code>2</code></td><td><code>RELAY_RIGHT_SIGNAL</code></td><td>IOO_2</td><td>Pin 12</td>
+            <td><span class="tag tag-yellow">Active LOW ★부논리</span></td>
+            <td>우측 방향지시등 (IO_SIGNAL.rightSignal)</td>
+          </tr>
+          <tr>
+            <td><code>3</code></td><td><code>RELAY_MOTOR_BRAKE</code></td><td>IOO_3</td><td>Pin 13</td>
+            <td><span class="tag tag-red">Active LOW ★부논리</span></td>
+            <td>모터 브레이크 (IO_SIGNAL.motorBrake) — <strong>0=ON, 1=OFF</strong></td>
+          </tr>
+          <tr>
+            <td><code>4</code></td><td><code>RELAY_LIGHT</code></td><td>IOO_4</td><td>Pin 14</td>
+            <td><span class="tag tag-yellow">Active LOW ★부논리</span></td>
+            <td>작업등 (IO_SIGNAL.lightSignal)</td>
+          </tr>
+          <tr>
+            <td><code>5</code></td><td><code>RELAY_HORN</code></td><td>IOO_5</td><td>Pin 15</td>
+            <td><span class="tag tag-yellow">Active LOW ★부논리</span></td>
+            <td>외부 부저/경적 (IO_SIGNAL.hornSignal)</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>부논리 동작 원리</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>소프트웨어 요청</th><th>物理 핀 출력</th><th>릴레이/부하</th></tr>
+          <tr>
+            <td><code>setRelay(RELAY_MOTOR_BRAKE, true)</code> — 브레이크 ON</td>
+            <td><span class="tag tag-green">LOW (0V)</span></td>
+            <td>릴레이 동작 (코일 여기)</td>
+          </tr>
+          <tr>
+            <td><code>setRelay(RELAY_MOTOR_BRAKE, false)</code> — 브레이크 OFF</td>
+            <td><span class="tag tag-red">HIGH (3.3V)</span></td>
+            <td>릴레이 해제</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>변환은 <code>relayLogicalToPinLevel()</code> 내부 함수가 자동 처리합니다. 채널 0(RELAY_RESERVED)만 예외적으로 정논리(Active HIGH)이며, 채널 1~5는 모두 부논리 반전이 적용됩니다.</p>
+      </div>
+    </section>
+
+    <!-- 9. CAN 통신 -->
+    <section id="can">
+      <h2><span class="ico">🔗</span> 9. CAN 통신</h2>
+
+      <div class="cards">
+        <div class="card">
+          <div class="card-title">보드레이트</div>
+          <div class="card-val">500 kbps</div>
+          <div class="card-desc">TWAI (ESP32 내장)</div>
+        </div>
+        <div class="card">
+          <div class="card-title">TX 핀</div>
+          <div class="card-val">GPIO 21</div>
+          <div class="card-desc">CAN TX</div>
+        </div>
+        <div class="card">
+          <div class="card-title">RX 핀</div>
+          <div class="card-val">GPIO 22</div>
+          <div class="card-desc">CAN RX</div>
+        </div>
+        <div class="card">
+          <div class="card-title">종단 저항</div>
+          <div class="card-val">120 Ω</div>
+          <div class="card-desc">버스 양 끝단 필수</div>
+        </div>
+      </div>
+
+      <h3>전송 버튼 비트맵 (Byte 0)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>비트</th><th>신호명</th><th>설명</th></tr>
+          <tr><td>Bit 0</td><td><code>ff</code></td><td>전진 (IOI_0 / BTN_SELECT or 조이스틱)</td></tr>
+          <tr><td>Bit 1</td><td><code>rr</code></td><td>후진 (IOI_1 / BTN_DOWN)</td></tr>
+          <tr><td>Bit 2</td><td><code>left</code></td><td>좌회전 (IOI_2 / BTN_RIGHT → CAN right)</td></tr>
+          <tr><td>Bit 3</td><td><code>right</code></td><td>우회전 (IOI_3 / BTN_LEFT → CAN left)</td></tr>
+          <tr><td>Bit 4</td><td><code>emergency</code></td><td>비상 정지 (IOI_4 / NC 스위치)</td></tr>
+          <tr><td>Bit 5</td><td><code>cruse</code></td><td>크루즈 제어 (IOI_5)</td></tr>
+          <tr><td>Bit 6</td><td><code>release_brake</code></td><td>브레이크 해제 (IOI_6)</td></tr>
+          <tr><td>Bit 7</td><td><code>setup</code></td><td>설정 모드 상태 (IOI_7)</td></tr>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="callout-icon">⚠️</span>
+        <p>CAN 버스는 양 끝단에 <strong>120Ω 종단 저항</strong>이 반드시 필요합니다. 없을 경우 통신 오류가 발생합니다.</p>
+      </div>
+    </section>
+
+    <!-- 9. ESP-NOW 무선 -->
+    <section id="espnow">
+      <h2><span class="ico">📡</span> 10. ESP-NOW 무선 통신</h2>
+
+      <h3>페어링 절차</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>단계</th><th>조작</th><th>화면 표시</th></tr>
+          <tr>
+            <td>1. 페어링 시작</td>
+            <td><kbd>SELECT</kbd> 5초 누름 (RF 모드)<br>또는 <kbd>SELECT</kbd>+<kbd>LEFT</kbd>+<kbd>RIGHT</kbd> 3초</td>
+            <td>"페어링 시작..." LED 빨강 점멸</td>
+          </tr>
+          <tr>
+            <td>2. 브로드캐스트</td>
+            <td>(자동) MAC 브로드캐스트 전송</td>
+            <td>"페어링: XX초" 카운트다운</td>
+          </tr>
+          <tr>
+            <td>3. 성공</td>
+            <td>수신기 응답 수신 시</td>
+            <td>"페어링: 완료" → 수신기 MAC 저장</td>
+          </tr>
+          <tr>
+            <td>4. 실패</td>
+            <td>15초 타임아웃</td>
+            <td>"페어링: 실패"</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <span class="callout-icon">✅</span>
+        <p>페어링 성공 후 수신기 MAC 주소는 NVS <code>"ybcar" / "receiver_mac"</code>에 저장되어 재부팅 후에도 유지됩니다.</p>
+      </div>
+
+      <h3>RF 통신 상태 (Page 1 하단)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>아이콘</th><th>의미</th></tr>
+          <tr><td><span class="tag tag-green">● 연결</span></td><td>ESP-NOW 패킷 정상 수신 중</td></tr>
+          <tr><td><span class="tag tag-red">○ 미연결</span></td><td>수신기 응답 없음 (REMOCON_TIMEOUT 초과)</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- 10. 경보 시스템 -->
+    <section id="alarm">
+      <h2><span class="ico">🚨</span> 11. 경보 시스템</h2>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>경보 종류</th><th>발생 조건</th><th>LCD 표시</th><th>부저</th><th>대응 방법</th></tr>
+          <tr>
+            <td><span class="tag tag-red">비상 정지</span></td>
+            <td>BTN_UP (NC) 눌림</td>
+            <td>빨간색 🚨 오버레이</td>
+            <td>연속음</td>
+            <td>BTN_UP 해제</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-yellow">기울기 경고</span></td>
+            <td>Pitch ≥ 15° 또는 Roll ≥ 15°</td>
+            <td>경사 경고 오버레이</td>
+            <td>경고음</td>
+            <td>장치 수평 복원</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-red">저전압 경고</span></td>
+            <td>배터리 전압 < 23.0V</td>
+            <td>저전압 경고 아이콘</td>
+            <td>간헐음</td>
+            <td>배터리 충전</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-red">통신 두절</span></td>
+            <td>CAN/ESP-NOW 타임아웃</td>
+            <td>통신 오류 아이콘</td>
+            <td>—</td>
+            <td>케이블·전원 확인</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-yellow">모터 과열</span></td>
+            <td>모터 온도 > 설정값 (기본 90°C)</td>
+            <td>온도 경고</td>
+            <td>—</td>
+            <td>자연 냉각 후 재가동</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-yellow">FET 과열</span></td>
+            <td>FET 온도 > 설정값 (기본 85°C)</td>
+            <td>온도 경고</td>
+            <td>—</td>
+            <td>자연 냉각 후 재가동</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout danger">
+        <span class="callout-icon">🚨</span>
+        <p><strong>비상 정지 활성화 상태</strong>에서는 설정 메뉴 진입이 <strong>차단</strong>됩니다. BTN_UP을 해제하여 비상 정지를 먼저 풀어야 합니다.</p>
+      </div>
+    </section>
+
+    <!-- 11. NVS 저장 항목 -->
+    <section id="nvs">
+      <h2><span class="ico">💾</span> 12. NVS 저장 항목</h2>
+      <p>모든 설정은 ESP32 내부 플래시 NVS(Non-Volatile Storage)에 저장되며 전원을 꺼도 유지됩니다.</p>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>Namespace</th><th>키</th><th>타입</th><th>내용</th></tr>
+          <tr><td rowspan="18"><code>ybcar</code></td>
+              <td><code>battV</code></td><td>UShort</td><td>배터리 정격 전압 (cV)</td></tr>
+          <tr><td><code>limitI</code></td><td>UShort</td><td>최대 허용 전류 (cA)</td></tr>
+          <tr><td><code>limitMT</code></td><td>Short</td><td>모터 온도 제한 (°C)</td></tr>
+          <tr><td><code>limitFT</code></td><td>Short</td><td>FET 온도 제한 (°C)</td></tr>
+          <tr><td><code>lowBatt</code></td><td>UShort</td><td>저전압 경고 임계값 (cV)</td></tr>
+          <tr><td><code>barity</code></td><td>UChar</td><td>바퀴/궤도 타입</td></tr>
+          <tr><td><code>m1pol</code></td><td>UChar</td><td>모터1 극성</td></tr>
+          <tr><td><code>m2pol</code></td><td>UChar</td><td>모터2 극성</td></tr>
+          <tr><td><code>thrOff</code></td><td>UShort</td><td>쓰로틀 오프셋</td></tr>
+          <tr><td><code>thrInf</code></td><td>UShort</td><td>쓰로틀 변곡점</td></tr>
+          <tr><td><code>forward</code></td><td>UChar</td><td>전진 최대 출력 (%)</td></tr>
+          <tr><td><code>backward</code></td><td>UChar</td><td>후진 최대 출력 (%)</td></tr>
+          <tr><td><code>accel</code></td><td>UChar</td><td>가속 계수</td></tr>
+          <tr><td><code>decel</code></td><td>UChar</td><td>감속 계수</td></tr>
+          <tr><td><code>brkDel</code></td><td>UShort</td><td>제동 지연 (ms)</td></tr>
+          <tr><td><code>brkRate</code></td><td>UChar</td><td>제동 비율 (%)</td></tr>
+          <tr><td><code>mode</code></td><td>UChar</td><td>운영 모드 (1=유선, 2=무선)</td></tr>
+          <tr><td><code>driveSec</code></td><td>UInt32</td><td>누적 주행 시간 (초)</td></tr>
+          <tr><td><code>ybcar</code></td><td><code>receiver_mac</code></td><td>Bytes</td><td>ESP-NOW 페어링 수신기 MAC (6바이트)</td></tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <span class="callout-icon">ℹ️</span>
+        <p>설정 메뉴에서 <kbd>BTN_6_INFO</kbd>를 릴리즈하면 위 항목들이 NVS에 즉시 저장됩니다. 저장 실패 시 시리얼 콘솔에 "설정 저장 실패!" 메시지가 출력됩니다.</p>
+      </div>
+    </section>
+
+    <!-- 12. 문제 해결 -->
+    <section id="trouble">
+      <h2><span class="ico">🛠️</span> 13. 문제 해결</h2>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>증상</th><th>원인</th><th>해결 방법</th></tr>
+          <tr>
+            <td>LCD 화면이 켜지지 않음</td>
+            <td>전원 불량 / SPI 배선 오류</td>
+            <td>전원 전압 확인 (3.3V), SPI 핀(MOSI/SCLK/CS/DC/RST) 배선 점검</td>
+          </tr>
+          <tr>
+            <td>버튼이 반응하지 않음</td>
+            <td>I2C 통신 오류 / PCA9555 배선 불량</td>
+            <td>I2C 주소 <code>0x20</code> 스캔, SDA(GPIO32)·SCL(GPIO19) 배선 및 풀업(4.7kΩ) 확인</td>
+          </tr>
+          <tr>
+            <td>CAN 통신 오류</td>
+            <td>종단 저항 없음 / 배선 오류</td>
+            <td>버스 양 끝 120Ω 종단 저항 확인, TX(GPIO21)·RX(GPIO22) 배선 점검</td>
+          </tr>
+          <tr>
+            <td>설정 메뉴 진입 불가</td>
+            <td>비상 정지 활성 또는 FNR 중</td>
+            <td>BTN_UP 상태 확인 (비상 해제), 차량 정지 후 재시도</td>
+          </tr>
+          <tr>
+            <td>ESP-NOW 페어링 실패</td>
+            <td>수신기 전원 꺼짐 / 거리 초과</td>
+            <td>수신기 전원 ON 확인, 1~2m 근접 후 재시도 (타임아웃 15초)</td>
+          </tr>
+          <tr>
+            <td>IMU 값이 튐 (기울기 오경보)</td>
+            <td>진동 / 초기 오프셋 미보정</td>
+            <td>부팅 시 수평 상태 유지. <code>pitchOffset</code> / <code>rollOffset</code> gCfg 값 조정</td>
+          </tr>
+          <tr>
+            <td>주행 시간이 초기화됨</td>
+            <td>NVS 플래시 이상 / 펌웨어 재플래시</td>
+            <td>정상 현상 (풀 이레이즈 시). NVS 파티션만 이레이즈 방지 필요</td>
+          </tr>
+          <tr>
+            <td>DAD 값이 0.00/0.00 으로 표시</td>
+            <td>gCfg 미초기화</td>
+            <td>설정 메뉴에서 Accel/Decel/EMB Delay 값 저장 후 재부팅</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>시리얼 디버그 출력</h3>
+      <p>시리얼 모니터(115200 baud)에서 다음 로그를 확인할 수 있습니다:</p>
+      <div class="table-wrap">
+        <table>
+          <tr><th>로그 메시지</th><th>의미</th></tr>
+          <tr><td><code>[Setup] SETUP long-press → 설정 메뉴 즉시 진입</code></td><td>BTN_6_INFO 1초 장기 누름 감지</td></tr>
+          <tr><td><code>[Setup] SETUP short-press(XX ms) → 페이지 N</code></td><td>페이지 전환 발생</td></tr>
+          <tr><td><code>=== 설정 모드 콤보 감지 ===</code></td><td>SELECT+LEFT+RIGHT 콤보 0.5초 감지</td></tr>
+          <tr><td><code>설정 저장 완료</code></td><td>NVS 저장 성공</td></tr>
+          <tr><td><code>설정 저장 실패!</code></td><td>NVS 저장 실패 → 플래시 점검</td></tr>
+          <tr><td><code>#@# Drawing main screen mode=N</code></td><td>메인 화면 리드로우 (N=모드)</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <footer style="margin-top:40px;padding-top:20px;border-top:1px solid var(--border);color:var(--text2);font-size:0.82rem;text-align:center;">
+      ESP32 리모컨 컨트롤러 사용설명서 &nbsp;|&nbsp; Rev 1.0 &nbsp;|&nbsp; 2026-04-14<br>
+      소스 기준 버전: <code>REV_NUM 10</code>
+    </footer>
+
+  </main>
+</div>
+
+<script>
+  // 현재 섹션 하이라이트
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('nav a');
+  window.addEventListener('scroll', () => {
+    let cur = '';
+    sections.forEach(s => {
+      if (window.scrollY >= s.offsetTop - 80) cur = s.id;
+    });
+    navLinks.forEach(a => {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + cur);
+    });
+  });
+  // 부드러운 스크롤
+  navLinks.forEach(a => {
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      const t = document.querySelector(a.getAttribute('href'));
+      if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+</script>
+</body>
+</html>

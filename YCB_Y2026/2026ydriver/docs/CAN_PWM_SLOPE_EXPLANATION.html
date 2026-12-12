@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAN은 선형인데 실제 PWM 기울기가 달라 보이는 이유</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#182235;--muted:#64748b;--line:#d9e2ef;--can:#2563eb;--pwm:#ef4444;--safe:#16a34a;--queue:#f59e0b;--violet:#7c3aed}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Malgun Gothic",sans-serif;line-height:1.55}.wrap{max-width:1160px;margin:auto;padding:32px 20px 60px}h1{font-size:clamp(25px,4vw,40px);line-height:1.25;margin:0 0 8px}h2{font-size:23px;margin:0 0 18px}.lead{color:var(--muted);font-size:17px;margin:0 0 24px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;margin:16px 0;box-shadow:0 8px 25px #1e293b0d}.verdict{border-left:7px solid var(--safe);font-size:19px}.flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:10px;align-items:center}.box{min-height:98px;border:2px solid var(--line);border-radius:14px;padding:14px;text-align:center;display:flex;flex-direction:column;justify-content:center}.box b{font-size:18px}.box small{color:var(--muted)}.blue{border-color:#93c5fd;background:#eff6ff}.orange{border-color:#fcd34d;background:#fffbeb}.red{border-color:#fca5a5;background:#fef2f2}.green{border-color:#86efac;background:#f0fdf4}.arrow{font-size:28px;color:#94a3b8}.legend{display:flex;gap:20px;flex-wrap:wrap;margin:8px 0 12px}.key:before{content:"";display:inline-block;width:22px;height:4px;border-radius:4px;margin:0 7px 4px 0;background:var(--c)}svg{width:100%;height:auto;display:block}.grid{stroke:#dce5f0;stroke-width:1}.axis{stroke:#64748b;stroke-width:2}.canline{fill:none;stroke:var(--can);stroke-width:5;stroke-linejoin:round}.pwmline{fill:none;stroke:var(--pwm);stroke-width:5;stroke-linejoin:round}.ideal{fill:none;stroke:var(--safe);stroke-width:5;stroke-linecap:round}.dash{stroke-dasharray:8 7}.label{font:700 15px sans-serif;fill:#334155}.note{font:14px sans-serif;fill:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.why{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.reason{border-radius:14px;padding:16px;background:#f8fafc;border:1px solid var(--line)}.num{display:inline-grid;place-items:center;width:31px;height:31px;border-radius:50%;background:var(--violet);color:#fff;font-weight:800}.compare{width:100%;border-collapse:collapse}.compare th,.compare td{border-bottom:1px solid var(--line);padding:12px;text-align:left}.compare th{background:#f8fafc}.yes{color:var(--safe);font-weight:800}.warn{color:#b45309;font-weight:800}.foot{color:var(--muted);font-size:14px}@media(max-width:800px){.flow{grid-template-columns:1fr}.arrow{transform:rotate(90deg);text-align:center}.two,.why{grid-template-columns:1fr}.card{padding:18px}}
+</style>
+</head>
+<body><main class="wrap">
+  <h1>CAN은 선형인데 왜 실제 PWM 기울기는 매번 달라 보일까?</h1>
+  <p class="lead">측정 CSV와 현재 펌웨어 구조를 신호 흐름과 시간 그래프로 설명합니다.</p>
+
+  <section class="card verdict"><b>결론:</b> 실제 PWM 기울기를 항상 일정하게 만들려면 수정하는 것이 맞습니다. CAN은 “최신 목표값”만 전달하고, STM32가 10 ms마다 일정한 기울기로 PWM을 생성하도록 역할을 분리해야 합니다.</section>
+
+  <section class="card">
+    <h2>1. 현재 구조</h2>
+    <div class="flow">
+      <div class="box blue"><b>VCU CAN</b><small>선형으로 증가하는 여러 중간값</small></div><div class="arrow">→</div>
+      <div class="box orange"><b>명령 FIFO</b><small>최대 8개 저장</small></div><div class="arrow">→</div>
+      <div class="box orange"><b>50 ms마다 1개</b><small>수신 즉시 적용되지 않음</small></div><div class="arrow">→</div>
+      <div class="box red"><b>실제 PWM</b><small>브레이크 상태와 시점의 영향</small></div>
+    </div>
+    <p class="foot">CAN 송신주기와 FIFO 소비주기의 시작 위상이 매번 달라지면, 같은 CAN 램프라도 PWM에 반영되는 시간 위치가 달라집니다.</p>
+  </section>
+
+  <section class="card">
+    <h2>2. 그래프에서 기울기가 달라 보이는 과정</h2>
+    <div class="legend"><span class="key" style="--c:var(--can)">CAN 명령</span><span class="key" style="--c:var(--pwm)">실제 PWM</span></div>
+    <svg viewBox="0 0 1000 430" role="img" aria-label="CAN 명령과 실제 PWM 비교 그래프">
+      <g><path class="grid" d="M90 70H950M90 145H950M90 220H950M90 295H950M90 370H950M90 70V370M260 70V370M430 70V370M600 70V370M770 70V370M950 70V370"/><path class="axis" d="M90 45V370H970"/></g>
+      <text class="label" x="20" y="60">PWM</text><text class="label" x="920" y="408">시간</text>
+      <polyline class="canline" points="90,370 180,338 270,305 360,272 450,239 540,206 630,173 720,140 810,107 900,74"/>
+      <polyline class="pwmline" points="90,370 185,370 185,350 290,315 395,280 500,245 605,210 710,175 815,140 920,105"/>
+      <line x1="90" y1="345" x2="185" y2="345" stroke="#7c3aed" stroke-width="3" class="dash"/>
+      <text class="label" x="103" y="330">브레이크 해제 대기</text><text class="note" x="650" y="240">50 ms FIFO 적용 시점</text>
+      <path d="M710 230V183" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><defs><marker id="a" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#64748b"/></marker></defs>
+    </svg>
+  </section>
+
+  <section class="card">
+    <h2>3. 매번 달라지는 세 가지 이유</h2>
+    <div class="why">
+      <div class="reason"><span class="num">1</span><h3>FIFO 위상</h3><p>CAN 수신 시점과 50 ms 처리 시점이 일치하지 않아 첫 적용 지연이 매번 달라집니다.</p></div>
+      <div class="reason"><span class="num">2</span><h3>전자브레이크</h3><p>출발할 때 PWM 램프보다 브레이크 프리로드·해제 절차가 먼저 적용됩니다.</p></div>
+      <div class="reason"><span class="num">3</span><h3>거친 CSV 샘플</h3><p>약 100~250 ms 간격의 점을 직선으로 연결하므로 실제 10 ms 변화를 정확히 보여주지 못합니다.</p></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 권장 수정 구조</h2>
+    <div class="flow">
+      <div class="box blue"><b>VCU CAN</b><small>최신 목표값 전송</small></div><div class="arrow">→</div>
+      <div class="box green"><b>최신값 1개 저장</b><small>과거 중간값은 누적하지 않음</small></div><div class="arrow">→</div>
+      <div class="box green"><b>STM32 10 ms 램프</b><small>ACCEL_MS 기준 일정 변화량</small></div><div class="arrow">→</div>
+      <div class="box green"><b>재현 가능한 PWM</b><small>CAN 지터와 무관한 기울기</small></div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="card"><h2>수정 전</h2><svg viewBox="0 0 500 280"><path class="grid" d="M55 35V240H470M55 70H470M55 125H470M55 180H470"/><polyline class="pwmline" points="55,240 125,240 125,220 175,205 220,170 300,150 340,105 420,65"/><text class="note" x="85" y="265">실행마다 적용 시점과 기울기가 달라 보임</text></svg></div>
+    <div class="card"><h2>수정 후</h2><svg viewBox="0 0 500 280"><path class="grid" d="M55 35V240H470M55 70H470M55 125H470M55 180H470"/><line class="ideal" x1="80" y1="240" x2="420" y2="65"/><line class="ideal dash" x1="80" y1="230" x2="420" y2="55" opacity=".35"/><text class="note" x="85" y="265">10 ms 제어주기에서 항상 동일한 선형 기울기</text></svg></div>
+  </section>
+
+  <section class="card">
+    <h2>5. 무엇을 유지하고 무엇을 바꾸나?</h2>
+    <table class="compare"><thead><tr><th>항목</th><th>처리</th><th>이유</th></tr></thead><tbody>
+      <tr><td>CAN 명령 FIFO 재생</td><td class="warn">변경</td><td>최신 목표값만 유지</td></tr>
+      <tr><td>10 ms PWM 계산</td><td class="yes">유지</td><td>고정 제어주기로 일정한 램프 생성</td></tr>
+      <tr><td>ACCEL_MS 가속시간</td><td class="yes">유지</td><td>0→100% 기울기의 단일 기준</td></tr>
+      <tr><td>전자브레이크·역방향 인터록</td><td class="yes">유지</td><td>기계 및 전력단 안전 보호</td></tr>
+      <tr><td>CAN 타임아웃</td><td class="yes">유지</td><td>통신 단절 시 목표를 0으로 설정</td></tr>
+    </tbody></table>
+  </section>
+
+  <p class="foot">분석 대상: motor_driver_VCU_2026-12-12T03-23-50-601Z.csv · 파란색은 CAN 명령, 빨간색은 실제 인가 PWM을 의미합니다.</p>
+</main></body></html>

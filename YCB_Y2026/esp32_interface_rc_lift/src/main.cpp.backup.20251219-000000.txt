@@ -1,0 +1,40 @@
+# backup of src/main.cpp
+
+#include <Arduino.h>
+#include <SPI.h>
+
+// Low-speed manual-CS SPI diagnostic for scope capture
+// Pins (adjust if your hardware wiring differs)
+const int SCLK_PIN = 19;
+const int MOSI_PIN = 26;
+const int CS_PIN   = 25;
+
+SPIClass vspi(VSPI);
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+
+  pinMode(CS_PIN, OUTPUT);
+  digitalWrite(CS_PIN, HIGH); // idle high
+
+  // Initialize VSPI with manual CS (-1)
+  vspi.begin(SCLK_PIN, -1, MOSI_PIN, -1);
+  Serial.println("Low-speed manual-CS SPI test ready");
+}
+
+void loop() {
+  const int bytesPerBurst = 8;
+  const unsigned long burstDelayMs = 200; // pause between bursts
+
+  digitalWrite(CS_PIN, LOW);
+  vspi.beginTransaction(SPISettings(250000, MSBFIRST, SPI_MODE0)); // 250 kHz
+  for (int i = 0; i < bytesPerBurst; ++i) {
+    vspi.transfer(0xAA);
+  }
+  vspi.endTransaction();
+  digitalWrite(CS_PIN, HIGH);
+
+  Serial.println("burst sent");
+  delay(burstDelayMs);
+}

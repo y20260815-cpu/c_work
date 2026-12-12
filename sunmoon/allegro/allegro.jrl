@@ -1,0 +1,154 @@
+\t (00:00:13) allegro 16.6 P004 (v16-6-112G) Windows 32
+\t (00:00:13)     Journal start - Wed Nov 04 08:56:05 2026
+\t (00:00:13)         Host=DESKTOP-LLMKHPI User=admin Pid=61496 CPUs=4
+\t (00:00:13) 
+\t (00:00:15) Opening existing design...
+\w (00:00:15) WARNING(SPMHDB-214): OrCAD PCB Designer Standard opening an Allegro XL design.
+\w (00:00:15) WARNING(SPMHDB-213): DRC set to "out of date". This product supports a different DRC set than last product used on drawing.
+\w (00:00:16) WARNING(SPMHOD-33): Design was last saved by a different product (Allegro XL). Constraints and other design data may not be available with this product. Functionality between two products may also be equivalent, you should consult the product functionality matrix to determine differences.
+\i (00:00:20) fillin confirm
+\d (00:00:20) Database opened: C:/c_work/sunmoon/allegro/DCMOTOROUT-5.brd
+\i (00:00:23) trapsize 349
+\i (00:00:23) trapsize 340
+\i (00:00:24) trapsize 351
+\i (00:00:30) trapsize 287
+\i (00:00:30) trapsize 554
+\i (00:00:37) generaledit 
+\i (00:00:42) zoom in 1 
+\i (00:00:42) setwindow pcb
+\i (00:00:42) zoom in 2859.5 1475.3
+\i (00:00:42) trapsize 277
+\i (00:00:42) zoom in 1 
+\i (00:00:42) setwindow pcb
+\i (00:00:42) zoom in 253.7 1475.3
+\i (00:00:42) trapsize 138
+\i (00:00:43) zoom in 1 
+\i (00:00:43) setwindow pcb
+\i (00:00:43) zoom in 250.9 1475.4
+\i (00:00:43) trapsize 69
+\i (00:00:43) zoom out 1 
+\i (00:00:43) setwindow pcb
+\i (00:00:43) zoom out 327.1 1485.1
+\i (00:00:43) trapsize 138
+\i (00:00:43) zoom out 1 
+\i (00:00:43) setwindow pcb
+\i (00:00:43) zoom out 130.6 1424.2
+\i (00:00:43) trapsize 277
+\i (00:00:43) zoom out 1 
+\i (00:00:43) setwindow pcb
+\i (00:00:43) zoom out 64.1 1413.2
+\i (00:00:43) trapsize 554
+\i (00:00:44) zoom in 1 
+\i (00:00:44) setwindow pcb
+\i (00:00:44) zoom in 3900.1 1530.6
+\i (00:00:44) trapsize 277
+\i (00:00:45) zoom in 1 
+\i (00:00:45) setwindow pcb
+\i (00:00:45) zoom in 774.0 1530.6
+\i (00:00:45) trapsize 138
+\i (00:00:45) zoom out 1 
+\i (00:00:45) setwindow pcb
+\i (00:00:45) zoom out 1117.2 1516.8
+\i (00:00:45) trapsize 277
+\i (00:00:46) zoom out 1 
+\i (00:00:46) setwindow pcb
+\i (00:00:46) zoom out 1049.5 1494.6
+\i (00:00:46) trapsize 554
+\i (00:00:47) pick grid 4055.1 1276.0
+\t (00:00:47) last pick:  4100.0  1300.0
+\i (00:00:47) zoom in 1 
+\i (00:00:47) setwindow pcb
+\i (00:00:47) zoom in 4044.0 1265.0
+\i (00:00:47) trapsize 277
+\i (00:00:48) zoom in 1 
+\i (00:00:49) setwindow pcb
+\i (00:00:49) zoom in 2899.5 1176.4
+\i (00:00:49) trapsize 138
+\i (00:00:49) zoom in 1 
+\i (00:00:49) setwindow pcb
+\i (00:00:49) zoom in 2899.5 1176.4
+\i (00:00:49) trapsize 69
+\i (00:00:49) zoom out 1 
+\i (00:00:49) setwindow pcb
+\i (00:00:49) zoom out 2878.7 1176.4
+\i (00:00:49) trapsize 138
+\i (00:00:50) zoom out 1 
+\i (00:00:50) setwindow pcb
+\i (00:00:50) zoom out 2864.9 1179.2
+\i (00:00:50) trapsize 277
+\i (00:00:51) zoom in 1 
+\i (00:00:51) setwindow pcb
+\i (00:00:51) zoom in 3181.8 1478.0
+\i (00:00:51) trapsize 138
+\i (00:00:51) zoom out 1 
+\i (00:00:51) setwindow pcb
+\i (00:00:51) zoom out 3181.8 1478.0
+\i (00:00:51) trapsize 277
+\i (00:01:38) zoom in 1 
+\i (00:01:38) setwindow pcb
+\i (00:01:38) zoom in 2772.2 365.5
+\i (00:01:38) trapsize 138
+\i (00:01:39) zoom out 1 
+\i (00:01:39) setwindow pcb
+\i (00:01:39) zoom out 2772.2 365.5
+\i (00:01:39) trapsize 277
+\i (00:01:39) zoom out 1 
+\i (00:01:39) setwindow pcb
+\i (00:01:39) zoom out 2772.2 365.6
+\i (00:01:39) trapsize 554
+\i (00:01:51) zoom in 1 
+\i (00:01:51) setwindow pcb
+\i (00:01:51) zoom in 3047.7 700.4
+\i (00:01:51) trapsize 277
+\i (00:01:53) zoom in 1 
+\i (00:01:53) setwindow pcb
+\i (00:01:53) zoom in 3331.2 1276.0
+\i (00:01:53) trapsize 138
+\i (00:01:56) pick grid 3566.5 1539.0
+\t (00:01:56) last pick:  3600.0  1500.0
+\i (00:02:42) zoom out 1 
+\i (00:02:42) setwindow pcb
+\i (00:02:42) zoom out 3237.1 1184.7
+\i (00:02:42) trapsize 277
+\i (00:02:43) zoom in 1 
+\i (00:02:43) setwindow pcb
+\i (00:02:43) zoom in 3425.4 1721.7
+\i (00:02:43) trapsize 138
+\i (00:02:43) zoom out 1 
+\i (00:02:43) setwindow pcb
+\i (00:02:43) zoom out 3425.4 1721.7
+\i (00:02:43) trapsize 277
+\i (00:02:43) zoom out 1 
+\i (00:02:43) setwindow pcb
+\i (00:02:43) zoom out 3425.4 1721.7
+\i (00:02:43) trapsize 554
+\i (00:05:09) zoom in 1 
+\i (00:05:09) setwindow pcb
+\i (00:05:09) zoom in 5793.1 412.6
+\i (00:05:09) trapsize 277
+\i (00:05:09) zoom in 1 
+\i (00:05:09) setwindow pcb
+\i (00:05:09) zoom in 1720.5 412.6
+\i (00:05:09) trapsize 138
+\i (00:05:09) zoom out 1 
+\i (00:05:09) setwindow pcb
+\i (00:05:09) zoom out 1720.5 412.6
+\i (00:05:09) trapsize 277
+\i (00:05:11) zoom in 1 
+\i (00:05:11) setwindow pcb
+\i (00:05:11) zoom in 1720.5 412.6
+\i (00:05:11) trapsize 138
+\i (00:05:11) zoom out 1 
+\i (00:05:11) setwindow pcb
+\i (00:05:11) zoom out 1720.5 412.6
+\i (00:05:11) trapsize 277
+\i (00:05:13) zoom in 1 
+\i (00:05:13) setwindow pcb
+\i (00:05:13) zoom in 2539.7 1536.2
+\i (00:05:13) trapsize 138
+\i (00:05:14) zoom out 1 
+\i (00:05:14) setwindow pcb
+\i (00:05:14) zoom out 2578.4 1563.9
+\i (00:05:14) trapsize 277
+\i (00:05:18) exit 
+\t (00:05:19)     Journal end - Wed Nov 04 09:01:12 2026
