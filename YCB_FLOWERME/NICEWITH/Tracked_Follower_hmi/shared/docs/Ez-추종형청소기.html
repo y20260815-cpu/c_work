@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ez-추종형청소기 — 통합 프로젝트 문서</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#24313a;--muted:#60717d;--line:#d8e0e7;--blue:#1565c0;--navy:#172b4d;--green:#27864b;--orange:#e66b16;--purple:#7544a5;--red:#c93434;--yellow:#d99b16}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 "Segoe UI","Malgun Gothic",sans-serif}header{background:linear-gradient(130deg,#172b4d,#145da0 65%,#1976d2);color:#fff;padding:36px 36px 36px 264px;border-bottom:5px solid #0b477d}header h1{margin:0;font-size:32px}header p{margin:6px 0 12px;opacity:.9}.badge{display:inline-block;padding:3px 10px;margin:3px 4px 0 0;border:1px solid #ffffff55;border-radius:20px;background:#ffffff18;font-size:12px}nav{position:fixed;left:0;top:0;bottom:0;z-index:20;width:228px;background:#102744;color:#fff;border-right:1px solid #274b70;box-shadow:4px 0 14px #10274422;padding:24px 14px;overflow-y:auto}nav::before{content:"문서 목차";display:block;padding:0 12px 15px;margin-bottom:8px;border-bottom:1px solid #ffffff26;color:#8fc8ff;font-size:13px;font-weight:700;letter-spacing:.08em}nav a{display:block;color:#dbeaff;text-decoration:none;margin:3px 0;padding:9px 12px;border-radius:7px;font-weight:600;transition:.15s}nav a:hover,nav a:focus{background:#1d4b76;color:#fff;transform:translateX(3px)}main{max-width:1180px;margin:0 auto 0 calc(228px + max(22px,(100vw - 1408px)/2));padding:24px 22px 70px}section{scroll-margin-top:18px}h2{margin:38px 0 15px;padding:0 0 7px 10px;border-left:5px solid var(--blue);border-bottom:1px solid var(--line);color:var(--navy);font-size:21px}h3{color:var(--navy);margin:22px 0 9px;font-size:16px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:19px 22px;margin:13px 0;box-shadow:0 2px 7px #172b4d0b}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:13px}.arch{display:flex;align-items:stretch;gap:10px;overflow:auto;padding:22px;background:#eef3f8;border-radius:9px}.node{min-width:155px;padding:14px;border:2px solid var(--blue);border-radius:8px;background:#fff;text-align:center}.node.uwb{border-color:var(--green)}.node.p4{border-color:var(--orange)}.node.can{border-color:var(--purple)}.node.motor{border-color:var(--red)}.arrow{min-width:65px;align-self:center;text-align:center;color:var(--muted);font-size:12px}.arrow b{display:block;font-size:22px}table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px 11px;text-align:left;vertical-align:top;border-bottom:1px solid #e5eaee}th{background:#e9eff4;color:var(--navy)}tr:hover td{background:#fbfcfd}code,pre{font-family:Consolas,monospace}code{background:#edf2f7;color:#175c9d;padding:1px 5px;border-radius:4px}pre{background:#17232d;color:#d8e7ef;padding:15px 17px;border-radius:8px;overflow:auto;line-height:1.55}.note{padding:12px 15px;margin:12px 0;border-left:4px solid var(--blue);background:#eaf4fe}.warn{border-color:var(--yellow);background:#fff8df}.danger{border-color:var(--red);background:#fff0f0}.ok{border-color:var(--green);background:#ebf8ee}.status{font-weight:700}.done{color:var(--green)}.testing{color:var(--orange)}.planned{color:var(--purple)}.small{font-size:12px;color:var(--muted)}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:14px}ul,ol{padding-left:22px}footer{margin-left:228px;text-align:center;padding:24px;color:var(--muted);border-top:1px solid var(--line)}@media(max-width:820px){html{scroll-padding-top:58px}header{padding:84px 22px 28px}header h1{font-size:26px}nav{position:fixed;right:0;bottom:auto;width:auto;height:58px;padding:8px 12px;background:#102744;white-space:nowrap;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid #274b70}nav::before{display:none}nav a{display:inline-block;margin:0 2px;padding:8px 10px}nav a:hover,nav a:focus{transform:none}main{max-width:none;margin:0;padding:20px 16px 60px}footer{margin-left:0}.twocol{grid-template-columns:1fr}section{scroll-margin-top:64px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ez-추종형청소기</h1>
+  <p>ESP32-P4 HMI · DW3000 UWB 2-Anchor 추종 · LD06 LiDAR · CAN/TWAI 4WD 통합 프로젝트</p>
+  <span class="badge">통합 프로젝트 문서</span><span class="badge">기준일 2026-08-07</span><span class="badge">실기 검증 진행 중</span>
+</header>
+<nav><a href="#overview">1. 프로젝트 개요</a><a href="#architecture">2. 전체 시스템 구성</a><a href="#projects">3. 프로젝트 역할</a><a href="#hardware">4. 하드웨어·핀맵</a><a href="#protocol">5. 통신 규격</a><a href="#control">6. 추종 제어</a><a href="#progress">7. 진행 현황</a><a href="#build">8. 빌드·업로드</a><a href="#test">9. 검증 계획</a><a href="#safety">10. 안전·향후 과제</a></nav>
+<main>
+
+<section id="overview">
+<h2>1. 프로젝트 개요</h2>
+<div class="card">
+  <p><strong>Ez-추종형청소기</strong>는 사람이 소지한 UWB Tag를 청소기 좌우의 두 DW3000 Anchor가 측정하고, ESP32-P4 Controller가 거리와 방향을 계산하여 4WD 청소기를 추종시키는 시스템이다.</p>
+  <p>시간 민감한 DW3000 처리는 Makerfabs ESP32 UWB 보드가 전담한다. Master Anchor A0가 두 Anchor의 결과를 취합해 ESP32-P4로 전달하며, Controller는 HMI, 추종 판단, LD06 장애물 감지, CAN 구동과 비상정지를 담당한다.</p>
+</div>
+<div class="grid">
+  <div class="card"><h3>설계 원칙</h3><ul><li>DW3000 SPI/IRQ는 Makerfabs ESP32가 처리</li><li>P4와 UWB 펌웨어는 독립 프로젝트로 유지</li><li>A0만 P4 UART 게이트웨이로 사용</li><li>LiDAR 안전 조건이 추종 명령보다 우선</li></ul></div>
+  <div class="card"><h3>최종 목표</h3><ul><li>안정적인 좌우 거리 및 방향 추정</li><li>거리 유지형 저속 자동 추종</li><li>장애물과 통신 손실 시 즉시 안전정지</li><li>상태를 한눈에 확인하는 7인치 HMI</li></ul></div>
+</div>
+</section>
+
+<section id="architecture">
+<h2>2. 전체 시스템 구성</h2>
+<div class="arch">
+  <div class="node"><strong>TAG0</strong><br>이동 대상<br><span class="small">COM12</span></div>
+  <div class="arrow">UWB<b>⇄</b>Beacon/Poll/<br>Response/Report</div>
+  <div class="node uwb"><strong>A0 Master</strong><br>왼쪽 Anchor<br><span class="small">COM13</span></div>
+  <div class="arrow">UART<b>→</b>D,dL,dR,mask</div>
+  <div class="node p4"><strong>ESP32-P4</strong><br>HMI·추종·LiDAR<br><span class="small">COM5</span></div>
+  <div class="arrow">TWAI<b>→</b>500 kbps</div>
+  <div class="node can"><strong>CAN 확장</strong><br>SN65HVD230</div>
+  <div class="arrow">CANH/L<b>→</b>명령/E-STOP</div>
+  <div class="node motor"><strong>4WD 구동부</strong><br>FL·FR·RL·RR</div>
+</div>
+<div class="note">A1 Slave는 TAG0의 오른쪽 거리 측정에 참여하지만 Controller UART에는 직접 연결하지 않는다. A0와 A1의 TX를 P4 RX에 병렬 연결하지 않는다.</div>
+
+<h3>UWB TWR/TDMA 흐름</h3>
+<ol class="card"><li>A0가 Beacon을 broadcast하여 TDMA 프레임을 동기화한다.</li><li>TAG0가 자신의 슬롯에서 Poll을 보내고 A0/A1이 각각 정해진 지연으로 응답한다.</li><li>TAG0가 A0/A1 거리를 계산하고 mask와 함께 Report를 A0로 전송한다.</li><li>A0가 Report에서 좌우 거리를 추출하여 P4에 UART로 전달한다.</li><li>P4가 UWB 거리, LiDAR 안전 조건과 현재 상태를 종합해 CAN 명령을 결정한다.</li></ol>
+</section>
+
+<section id="projects">
+<h2>3. 워크스페이스 구성과 역할 분담</h2>
+<table><thead><tr><th>프로젝트</th><th>대상</th><th>주요 책임</th><th>환경</th></tr></thead><tbody>
+<tr><td><code>esp32p4_controller</code></td><td>ESP32-P4</td><td>LVGL HMI, UWB UART 수신, 추종 상태 머신, LD06, CAN/TWAI, E-STOP</td><td>ESP-IDF</td></tr>
+<tr><td><code>anchor_robot</code></td><td>A0 왼쪽 / A1 오른쪽</td><td>GPIO25 OPEN=A0 Master, GND=A1 Slave인 공용 Anchor 펌웨어</td><td>PlatformIO/Arduino</td></tr>
+<tr><td><code>tag_target</code></td><td>TAG0 / 이동 대상</td><td>Beacon 동기화, A0/A1 ranging, 거리 Report</td><td>PlatformIO/Arduino</td></tr>
+<tr><td><code>shared</code></td><td>공통</td><td>공통 프로토콜, 상수 및 문서의 단일 기준 관리</td><td>문서/공통 코드</td></tr>
+</tbody></table>
+<div class="grid">
+<div class="card"><h3>A0 Master</h3><p>ID <code>0xA0</code>. 왼쪽 거리 측정과 네트워크 동기화, A1 결과 취합을 담당한다. 모터와 화면은 직접 제어하지 않는다.</p></div>
+<div class="card"><h3>A1 Slave</h3><p>ID <code>0xA1</code>. 오른쪽 보조 거리 측정만 담당하며 Master 기능과 P4 UART 출력은 갖지 않는다.</p></div>
+<div class="card"><h3>TAG0</h3><p>Tag ID <code>0</code>. 이동 대상에 부착되어 두 Anchor와 ranging한 뒤 결과를 A0로 보고한다.</p></div>
+<div class="card"><h3>Controller</h3><p>UWB를 직접 제어하지 않는다. 위치·안전·UI·구동을 통합하며 오류 시 안전 상태를 유지한다.</p></div>
+</div>
+</section>
+
+<section id="hardware">
+<h2>4. Controller 하드웨어와 핀 배정</h2>
+<div class="card"><h3>ESP32-P4 HMI</h3><table><tr><th>항목</th><th>내용</th></tr><tr><td>보드</td><td>JC1060P470C_I_W</td></tr><tr><td>화면</td><td>7인치, 1024×600, LVGL HMI</td></tr><tr><td>터치</td><td>GT911, GPIO7/8 I²C, GPIO21/22 INT/RST</td></tr><tr><td>오디오</td><td>ES8311, GPIO9~13 I²S</td></tr><tr><td>무선 보조 MCU</td><td>ESP32-C6, GPIO14~19 SDIO, GPIO54 Reset</td></tr><tr><td>기타 내부 사용</td><td>GPIO20 Speaker Enable, GPIO23 Backlight PWM, GPIO27 Display Reset</td></tr></table></div>
+<div class="note danger"><strong>충돌 금지:</strong> GPIO27은 디스플레이 Reset이므로 CAN에 사용하지 않는다. GPIO10/11은 오디오 I²S에 하드와이어되어 있으므로 UWB UART에 사용하지 않는다.</div>
+<div class="twocol">
+<div class="card"><h3>FPC3 — UWB UART 및 LiDAR</h3><table><tr><th>핀</th><th>GPIO</th><th>현재 할당</th></tr><tr><td>3</td><td>45</td><td>UART1 RX ← A0 GPIO17 TX</td></tr><tr><td>4</td><td>46</td><td>UART1 TX → A0 GPIO16 RX</td></tr><tr><td>8</td><td>4</td><td>LD06 PWM</td></tr><tr><td>9</td><td>3</td><td>LD06 TXD → P4 UART RX</td></tr><tr><td>5/6/10</td><td>47/48/2</td><td>여분 GPIO</td></tr></table></div>
+<div class="card"><h3>FPC4 — CAN 확장</h3><table><tr><th>핀</th><th>GPIO</th><th>현재 할당</th></tr><tr><td>6</td><td>28</td><td>TWAI TX → SN65HVD230 TXD</td></tr><tr><td>7</td><td>29</td><td>TWAI RX ← SN65HVD230 RXD</td></tr><tr><td>8~12</td><td>30~34</td><td>여분 GPIO</td></tr><tr><td>13</td><td>VDDA</td><td>CAN Transceiver 3.3 V</td></tr><tr><td>16</td><td>GND</td><td>공통 GND</td></tr></table></div>
+</div>
+<div class="card"><h3>CAN 확장 회로</h3><pre>FPC4-6  GPIO28 ───────── TXD   ┐
+FPC4-7  GPIO29 ───────── RXD   ├─ SN65HVD230 ── CANH / CANL
+FPC4-13 VDDA ── 100nF ── VCC   │
+FPC4-16 GND ───────────── GND   ┘
+SN65HVD230 RS ─────────── GND      고속 모드, 500 kbps</pre><p>버스 양 끝에 각각 120 Ω 종단저항을 두고 중간 노드에는 종단저항을 추가하지 않는다.</p></div>
+</section>
+
+<section id="protocol">
+<h2>5. 통신 규격</h2>
+<h3>PC 연결 포트</h3>
+<table><tr><th>포트</th><th>장치</th><th>용도</th></tr><tr><td><code>COM5</code></td><td>ESP32-P4 Controller</td><td>펌웨어 업데이트 및 모니터</td></tr><tr><td><code>COM13</code></td><td>Anchor Master A0</td><td>펌웨어 업데이트 및 모니터</td></tr><tr><td><code>COM12</code></td><td>Tag Target TAG0</td><td>펌웨어 업데이트 및 모니터</td></tr><tr><td>미지정</td><td>Anchor Slave A1</td><td>연결 후 지정</td></tr></table>
+
+<h3>A0 ↔ P4 UART</h3>
+<p><code>115200 8-N-1</code>, 3.3 V TTL, 공통 GND. A0 GPIO17 TX → P4 GPIO45 RX, A0 GPIO16 RX ← P4 GPIO46 TX.</p>
+<pre>D,{left_cm},{right_cm},{valid_mask}\n
+예: D,123,127,3
+
+mask bit0 = A0 거리 유효
+mask bit1 = A1 거리 유효
+mask 0x03 = 두 거리 모두 유효</pre>
+<div class="note warn">현재 ASCII 형식은 통합 시험용이다. 제품 단계에서는 version, type, length, sequence, timestamp, distance_mm, quality/RSSI, flags, CRC-16을 포함하는 바이너리 프레임으로 확장한다.</div>
+
+<h3>CAN/TWAI</h3>
+<table><tr><th>ID</th><th>방향</th><th>DLC</th><th>의미</th></tr><tr><td><code>0x100</code></td><td>Controller → Motor</td><td>8</td><td>좌/우 속도, flags, reserved</td></tr><tr><td><code>0x000</code></td><td>Controller → Motor</td><td>1 이상</td><td>Byte0=<code>0xFF</code>, 비상정지</td></tr></table>
+<pre>ID 0x100 / 표준 11-bit / 500 kbps / DLC 8
+Byte 0..1 : left_speed  (int16, little-endian)
+Byte 2..3 : right_speed (int16, little-endian)
+Byte 4    : flags (bit0 RUN, bit1 BRAKE)
+Byte 5..7 : reserved = 0</pre>
+
+<h3>Tag → Controller ESP-NOW, 6버튼 및 2채널 ADC</h3>
+<div class="note"><strong>목표:</strong> A0와 Controller 사이의 UART 물리 연결을 제거한다. Tag가 UWB로 A0/A1까지의 거리를 계산한 뒤, 거리와 버튼 상태를 ESP-NOW로 Controller 보드의 내장 ESP32-C6에 직접 전송한다.</div>
+<div class="card"><pre>거리 측정:  TAG0 ←── UWB ──→ A0 / A1
+
+데이터 전달:
+TAG0(거리 + 버튼) ── ESP-NOW ──→ Controller ESP32-C6
+                                         │ ESP-Hosted / SDIO
+                                         ▼
+                                    ESP32-P4</pre></div>
+
+<div class="twocol">
+<div class="card"><h3>장치별 역할</h3><ul>
+<li><strong>A0:</strong> TDMA Beacon 및 A0 UWB Response만 담당</li>
+<li><strong>A1:</strong> A1 UWB Response만 담당</li>
+<li><strong>TAG0:</strong> A0/A1 거리 계산, 버튼 입력, ESP-NOW 송신</li>
+<li><strong>ESP32-C6:</strong> ESP-NOW 수신 후 SDIO로 P4에 전달</li>
+<li><strong>ESP32-P4:</strong> 패킷 검증, HMI, 자동/수동 주행 및 안전정지</li>
+</ul></div>
+<div class="card"><h3>6개 버튼 기본 배정</h3><table>
+<tr><th>버튼</th><th>bit</th><th>GPIO</th><th>기본 기능</th></tr>
+<tr><td>BTN1</td><td>0</td><td>13</td><td>전진</td></tr>
+<tr><td>BTN2</td><td>1</td><td>25</td><td>후진</td></tr>
+<tr><td>BTN3</td><td>2</td><td>26</td><td>좌회전</td></tr>
+<tr><td>BTN4</td><td>3</td><td>21</td><td>우회전</td></tr>
+<tr><td>BTN5</td><td>4</td><td>33</td><td>정지</td></tr>
+<tr><td>BTN6</td><td>5</td><td>14</td><td>비상정지</td></tr>
+</table></div>
+</div>
+
+<h3>Tag 버튼 GPIO 및 배선</h3>
+<p>버튼은 각 GPIO와 GND 사이에 연결하고 <code>INPUT_PULLUP</code>을 사용한다. 눌림은 LOW이다. 배선이 길거나 잡음이 있으면 GPIO–3.3 V 사이에 10 kΩ 외부 풀업을 추가한다.</p>
+<pre>Tag GPIO ─── Push Button ─── GND
+
+pinMode(BUTTON_PIN, INPUT_PULLUP);
+pressed = (digitalRead(BUTTON_PIN) == LOW);</pre>
+<table><tr><th>구분</th><th>GPIO</th><th>설명</th></tr>
+<tr><td>DW3000 전용</td><td>4, 18, 19, 23, 27, 34</td><td>CS, SCK, MISO, MOSI, RESET, IRQ — 버튼 사용 금지</td></tr>
+<tr><td>버튼 확정</td><td>13, 25, 26, 21, 33, 14</td><td>각 버튼을 GPIO와 GND 사이에 연결, Active LOW. GPIO16/17/32는 사용 제외</td></tr>
+<tr><td>ADC0</td><td>GPIO35 / ADC1_CH7</td><td>12-bit 원시값 0~4095, 입력 전용</td></tr>
+<tr><td>ADC1</td><td>GPIO36 / ADC1_CH0</td><td>12-bit 원시값 0~4095, 입력 전용</td></tr></table>
+<div class="note warn"><strong>ADC 배선:</strong> GPIO35/36은 내부 Pull-up/Pull-down이 없다. 입력을 떠 있게 두지 말고 3.3V를 초과하지 않게 한다. 고전압 센서는 분압 및 보호회로를 추가한다.</div>
+
+<h3>ESP-NOW 통합 패킷</h3>
+<pre>struct TagRemotePacket {
+    uint32_t magic;          // 패킷 식별값
+    uint16_t sequence;       // 중복/유실 검출
+    int16_t  distance_a0_cm;
+    int16_t  distance_a1_cm;
+    uint16_t adc0_raw;       // GPIO35, 0~4095
+    uint16_t adc1_raw;       // GPIO36, 0~4095
+    uint16_t crc16;
+    uint8_t  version;        // 1
+    uint8_t  tag_id;
+    uint8_t  valid_mask;     // bit0=A0, bit1=A1
+    uint8_t  key_state;      // bit0~5=BTN1~BTN6
+};</pre>
+<p>패킷은 <strong>20바이트</strong>로 고정한다. C6 릴레이 호환을 위해 기존 timestamp 4바이트 대신 ADC0/ADC1을 각 2바이트로 전달하고, P4가 실제 수신 시각으로 freshness를 판정한다. Tag와 C6는 동일한 2.4 GHz Wi-Fi 채널을 사용한다.</p>
+
+<div class="note warn"><strong>Controller 구현 조건:</strong> JC1060P470C_I_W_Y에는 ESP32-C6가 내장되어 있으나 P4와 C6는 ESP-Hosted/SDIO 구조이다. 제조사 기본 C6 Slave 펌웨어가 <code>esp_now_*</code> 패킷을 P4까지 전달하는지 먼저 시험한다. 미지원이면 C6 Slave에 ESP-NOW 수신 및 Hosted Custom Data/RPC 전달 기능을 추가해야 한다.</div>
+
+<h3>리모컨 안전 규칙</h3>
+<ul class="card">
+<li>ESP-NOW 패킷이 200~300 ms 이상 끊기면 Controller는 모터를 즉시 정지한다.</li>
+<li>BTN5 정지와 ESTOP은 자동 추종 및 모든 방향 명령보다 우선한다.</li>
+<li>전진+후진 또는 좌회전+우회전처럼 모순된 동시 입력은 정지로 처리한다.</li>
+<li>버튼 입력은 약 20 ms 디바운싱하고 누르는 동안 20~50 ms 주기로 상태를 반복 전송한다.</li>
+<li>Controller는 <code>sequence</code>, <code>CRC</code>, 거리 <code>valid_mask</code>, 수신 경과시간을 모두 검사한다.</li>
+<li>제어 우선순위는 <strong>ESTOP/정지 &gt; 수동 버튼 &gt; 자동 추종</strong>으로 고정한다.</li>
+</ul>
+</section>
+
+<section id="control">
+<h2>6. 추종 제어와 상태</h2>
+<div class="twocol">
+<div class="card"><h3>현재 상태 개념</h3><table><tr><th>상태</th><th>동작</th></tr><tr><td>IDLE</td><td>구동 정지</td></tr><tr><td>FOLLOW</td><td>UWB 거리 기반 자동 추종</td></tr><tr><td>MANUAL</td><td>수동 방향과 고정 속도</td></tr><tr><td>ESTOP</td><td>CAN E-STOP 반복, 정상 명령 금지</td></tr></table></div>
+<div class="card"><h3>기본 추종 계산</h3><pre>avg  = (d_left + d_right) / 2
+diff = d_right - d_left
+
+avg ≤ 50 cm       : 정지
+50 < avg ≤ 100 cm : 방향 조정
+avg > 100 cm      : 전진 + 조향
+|diff| ≤ 5 cm     : 직진 데드존
+turn = clamp(diff × 12, -1000, 1000)</pre></div>
+</div>
+<p class="note">거리 임계값과 gain은 초기 설계값이다. 실제 Anchor baseline, 차체 폭, 모터 응답 및 환경별 UWB 오차를 측정한 후 확정한다.</p>
+</section>
+
+<section id="progress">
+<h2>7. 구현 및 진행 현황</h2>
+<table><tr><th>항목</th><th>상태</th><th>후속 작업</th></tr>
+<tr><td>멀티 프로젝트 워크스페이스</td><td class="status done">구성 완료</td><td>공통 명령과 문서 지속 정리</td></tr>
+<tr><td>Controller HMI</td><td class="status testing">구현·시험 중</td><td>실기 배치, LVGL 메모리 안정성 확인</td></tr>
+<tr><td>UWB UART 파서</td><td class="status testing">구현·시험 필요</td><td>COM13↔COM5 연속 프레임 시험</td></tr>
+<tr><td>A0 Master</td><td class="status testing">구현·시험 필요</td><td>Beacon, Report, UART 실거리 검증</td></tr>
+<tr><td>A1 Slave</td><td class="status testing">구현·시험 필요</td><td>COM 포트 지정, 2-Anchor 시험</td></tr>
+<tr><td>TAG0</td><td class="status testing">구현·시험 필요</td><td>COM12 Beacon 동기화 및 ranging</td></tr>
+<tr><td>LD06 LiDAR</td><td class="status testing">통합 작업 중</td><td>COM5 빌드·플래시, 거리/각도/UI 확인</td></tr>
+<tr><td>CAN/TWAI</td><td class="status testing">제어 경로 구현</td><td>구동부 연결 및 E-STOP 시험</td></tr>
+<tr><td>Tag ESP-NOW·5버튼 리모트</td><td class="status planned">구조 설계 완료</td><td>Tag GPIO 실물 확인, P4↔C6 Hosted 경로 및 ESP-NOW 수신 검증</td></tr>
+<tr><td>제품용 바이너리 프로토콜</td><td class="status planned">설계 단계</td><td>CRC, quality, sequence, timestamp 추가</td></tr>
+</table>
+<div class="note warn">Controller의 LiDAR/CAN/UI 변경은 현재 작업 트리에 남아 있다. 빌드 및 실기 검증 후 체크포인트 커밋을 생성한다.</div>
+</section>
+
+<section id="build">
+<h2>8. 빌드·업로드·모니터</h2>
+<div class="grid">
+<div class="card"><h3>Controller — COM5</h3><pre>cd esp32p4_controller
+idf.py build
+idf.py -p COM5 flash monitor</pre></div>
+<div class="card"><h3>Anchor 공용 — A0 COM13 / A1 지정 포트</h3><pre>cd anchor_robot
+pio run
+pio run -t upload --upload-port &lt;COM&gt;
+pio device monitor --port &lt;COM&gt; --baud 115200</pre><p>GPIO25 OPEN=A0 Master/LEFT, GPIO25-GND=A1 Slave/RIGHT. DIP 변경 후 재부팅한다.</p></div>
+<div class="card"><h3>TAG0 — COM12</h3><pre>cd tag_target
+pio run
+pio run -t upload --upload-port COM12
+pio device monitor --port COM12 --baud 115200</pre></div>
+</div>
+<p class="small">동일 포트를 플래시와 시리얼 모니터가 동시에 점유하지 않도록 한다. Anchor 기본 포트는 COM13이며 다른 포트는 명령행에서 지정한다.</p>
+</section>
+
+<section id="test">
+<h2>9. 단계별 검증 계획</h2>
+<ol class="card"><li><strong>독립 빌드:</strong> 네 펌웨어의 컴파일과 라이브러리 의존성 확인</li><li><strong>부팅 확인:</strong> COM5, COM13, COM12, A1 포트에서 장치 식별 로그 확인</li><li><strong>1:1 UWB:</strong> TAG0+A0만 사용해 1/2/3 m 측정 반복성과 dropout 기록</li><li><strong>2-Anchor:</strong> A1 추가 후 좌우 거리와 mask 변화 검증</li><li><strong>UART:</strong> A0의 D 프레임을 P4가 누락 없이 수신하는지 확인</li><li><strong>UI:</strong> 정면·좌·우 이동에 따른 거리/방향 표시 비교</li><li><strong>LiDAR:</strong> 정지 상태에서 거리, 각도, timeout과 스캔 화면 확인</li><li><strong>CAN:</strong> 바퀴를 띄운 상태에서 방향, 속도, Brake, E-STOP 검증</li><li><strong>저속 통합:</strong> 추종, UWB 손실, 장애물, 재연결 시나리오 시험</li><li><strong>보정:</strong> baseline, offset, timeout, 품질 임계값 확정</li></ol>
+</section>
+
+<section id="safety">
+<h2>10. 안전 원칙과 향후 과제</h2>
+<div class="card danger"><ul><li>UWB 데이터가 오래되거나 mask가 유효하지 않으면 마지막 값으로 계속 주행하지 않고 감속 또는 정지한다.</li><li>LiDAR 장애물 조건은 추종 명령보다 우선한다.</li><li>태스크 생성 실패, CAN 오류, 통신 끊김은 안전정지로 처리한다.</li><li>실모터 최초 시험은 바퀴를 띄우거나 동력을 차단한 상태에서 진행한다.</li><li>저속 제한과 물리적 E-STOP을 준비한 뒤 바닥 주행을 시작한다.</li></ul></div>
+<div class="twocol"><div class="card"><h3>가까운 작업</h3><ul><li>A1 실제 COM 포트 지정</li><li>네 프로젝트 전체 빌드 결과 기록</li><li>RF 채널, PAN ID, timing 상수 교차 검증</li><li>LD06 안전 거리와 재출발 조건 확정</li><li>CAN 구동부 피드백 규격 문서화</li></ul></div><div class="card"><h3>제품화 작업</h3><ul><li>공통 정의를 <code>shared</code>로 이동</li><li>quality/freshness/CRC 포함 프레임 적용</li><li>Anchor baseline과 거리 offset 보정</li><li>장애물·UWB 손실·재연결 장시간 시험</li><li>변경 이력과 시험 로그 지속 기록</li></ul></div></div>
+</section>
+
+<section><h2>11. 문서 기준과 이력</h2><div class="card"><table><tr><th>날짜</th><th>내용</th></tr><tr><td>2026-07-11</td><td>기존 <code>project_overview.html</code>: HMI 보드, FPC 핀맵, CAN, Tag 버튼 확장 및 추종 설계 작성</td></tr><tr><td>2026-08-07</td><td>현재 5개 프로젝트 구조와 실제 소스 상태, COM 포트, LiDAR 통합 및 시험 계획을 반영해 <strong>Ez-추종형청소기</strong> 문서로 통합</td></tr><tr><td>2026-08-07</td><td>A0–Controller UART를 제거하는 Tag→Controller ESP-NOW 구조, 거리·버튼 통합 패킷, Tag 5버튼 GPIO 후보와 리모컨 안전 규칙 추가</td></tr></table><p class="small">확인하지 않은 기능은 완료로 단정하지 않고 구현·시험 필요·확장 설계로 구분한다. 핀, 프로토콜 또는 안전 임계값 변경 시 소스와 이 문서를 함께 갱신한다.</p></div></section>
+
+</main>
+<footer>Ez-추종형청소기 · 영천브레인 / 이지(Ez)컴퍼니 · 2026</footer>
+</body>
+</html>

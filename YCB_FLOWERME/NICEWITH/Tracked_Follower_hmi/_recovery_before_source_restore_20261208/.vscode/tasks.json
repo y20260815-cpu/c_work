@@ -1,0 +1,54 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "P4: Build",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "P4", "-Action", "Build"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(tools) P4 빌드", "detail": "ESP32-P4 펌웨어 빌드" } },
+      "problemMatcher": ["$gcc"],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "P4: Flash",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "P4", "-Action", "Flash"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(zap) P4 쓰기", "detail": "포트를 선택하여 ESP32-P4에 플래시" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Tag: Build",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "Tag", "-Action", "Build"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(tools) Tag 빌드", "detail": "Tag 펌웨어 빌드" } },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Tag: Flash",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "Tag", "-Action", "Flash"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(zap) Tag 쓰기", "detail": "포트를 선택하여 Tag에 플래시" } },
+      "problemMatcher": []
+    },
+    {
+      "label": "Anchor: Build",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "Anchor", "-Action", "Build"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(tools) Anchor 빌드", "detail": "Anchor 펌웨어 빌드" } },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Anchor: Flash",
+      "type": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tools\\firmware.ps1", "-Device", "Anchor", "-Action", "Flash"],
+      "options": { "cwd": "${workspaceFolder}", "statusbar": { "hide": false, "label": "$(zap) Anchor 쓰기", "detail": "포트를 선택하여 Anchor에 플래시" } },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UWB 실측 모니터</title>
+<style>
+body{margin:0;background:#101823;color:#e5edf8;font:15px system-ui,sans-serif}
+main{max-width:1250px;margin:auto;padding:20px}h1{font-size:25px}h2{font-size:18px}
+section{background:#1b2839;border:1px solid #35465b;border-radius:10px;padding:15px;margin:12px 0}
+button,label.file{background:#304964;color:white;border:1px solid #627b96;border-radius:5px;padding:9px;cursor:pointer;display:inline-block;margin:4px}
+button:disabled{opacity:.45;cursor:default}input[type=file]{max-width:100%}
+.muted{color:#acbfd4}.warning{color:#ffcb6b}.error{color:#ff8c8c;white-space:pre-wrap}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.metric{background:#101823;padding:12px;border-radius:6px}.metric strong{display:block;font-size:26px;margin-top:8px}
+canvas{display:block;width:100%;height:340px;background:#101823;margin:10px 0}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px}
+#charts{position:relative}
+.chart-tooltip{position:absolute;z-index:2;pointer-events:none;background:#101823f5;border:1px solid #acbfd4;border-radius:6px;padding:10px;font-size:12px;line-height:1.6;max-width:calc(100% - 24px);box-sizing:border-box;white-space:pre-line}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:7px;border-bottom:1px solid #35465b}
+.scroll{max-height:260px;overflow:auto}#status{font-weight:bold}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:10px}}
+</style>
+</head>
+<body><main>
+<h1>UWB 실측 모니터 · A0 / A1 / A2</h1>
+<p class="muted">읽기 전용 · 장치에 명령을 보내지 않습니다. ESP-NOW 수신 거리와 P4 Kalman 출력을 비교합니다.</p>
+<section>
+<button id="connect">시리얼 연결 · 115200</button><button id="disconnect" disabled>연결 해제</button>
+<button id="csv">실측 CSV 저장</button><button id="raw">원본 로그 저장</button><button id="clear">기록 초기화</button>
+<p><label>기존 로그 불러오기 <input id="import" type="file" accept=".log,.txt"></label></p>
+<p id="status" role="status">연결 안 됨</p><p id="error" class="error" role="alert"></p>
+<p id="counts" class="muted">기록 0개</p>
+<p class="warning">COM5 모니터를 먼저 닫고 Chrome/Edge에서 연결하세요. 입력 거리도 Tag 중앙값/EMA 필터를 통과한 값이며 DW3000 원시 거리가 아닙니다.</p>
+</section>
+<section>
+<div class="grid">
+<div class="metric">A0 수신 거리<strong id="a0">--</strong></div>
+<div class="metric">A1 수신 거리<strong id="a1">--</strong></div>
+<div class="metric">A2 수신 거리<strong id="a2">--</strong></div>
+</div>
+<p id="pose">투영 위치: --</p><p id="quality">판정: --</p><p id="config" class="muted">설치 치수: 미수신 (부팅 로그 또는 ANCHORCFG 포함 로그에서 확인)</p>
+<h2>A0 / A1 / A2 · TAG 거리 / 각도 통합 그래프</h2>
+<div>
+<button id="pause-chart" aria-pressed="false">그래프 일시정지</button>
+<span id="pause-status" class="muted" role="status">그래프 갱신 중</span>
+</div>
+<div class="legend" aria-label="그래프 표시 ON/OFF">
+<label style="color:#66dfce"><input type="checkbox" id="show-a0" checked> A0</label>
+<label style="color:#ffd17c"><input type="checkbox" id="show-a1" checked> A1</label>
+<label style="color:#9eb6ff"><input type="checkbox" id="show-a2" checked> A2</label>
+<label style="color:#ffffff"><input type="checkbox" id="show-distance" checked> TAG 거리 · 흰 실선</label>
+<label style="color:#f5a3ff"><input type="checkbox" id="show-angle" checked> TAG 각도 · 분홍 점선</label>
+</div>
+<div id="charts"></div>
+<p id="chart-note" class="warning" role="status"></p>
+<p id="stats" class="muted"></p>
+<p class="muted">일시정지는 그래프만 고정합니다. 데이터 수신·기록·CSV 저장은 계속됩니다. 재개하면 최신 구간으로 이동합니다.</p>
+<p class="muted">최근 60초 · 백색 세로 그리드: 1초 간격 · 왼쪽 거리축: 0~10m 고정 · 오른쪽 각도축: -180~180° 고정</p>
+<p class="muted">앵커 실선: TAG 수신 거리 · 같은 색 점선: P4 계산 입력 (RAW 모드에서는 필터 없이 수신값과 동일, 기존 로그는 Kalman) · 붉은 선: 전체 오류/유지 시점<br>
+TAG 거리·각도는 A2 원점 기준 P4 계산값이며 독립 실측값이 아닙니다. 정면 0°, 오른쪽 +90°, 왼쪽 -90°, 후방 ±180°.
+POSE 무효 구간과 각도 ±180° 경계에서는 선을 끊습니다. 유효 POSE에 이전 위치 유지값이 포함될 수 있습니다.</p>
+<p class="muted">현재 RAW 펌웨어는 TAG median/EMA, P4 거리·각도 Kalman, 90% 비율 보정과 오류 시 이전 위치 대체를 사용하지 않습니다.
+RAW는 DS-TWR로 계산한 cm 단위 거리이며 수신 타임스탬프 자체는 아닙니다. CRC·유효성·300ms 신선도·기하학 검사와 STOP 기능은 유지합니다.
+기하학 검사가 실패해도 유효한 앵커 RAW 거리는 표시되며 TAG 위치만 무효가 됩니다. FOLLOW는 유지되어 값이 급변할 수 있으므로 관찰 시 구동부 전원을 차단하세요.
+기존 로그의 수신 거리에는 당시 TAG 필터가 포함될 수 있습니다.</p>
+<p class="muted">마우스를 그래프에 올리면 X축 시점의 가까운 표본과 시간차를 표시합니다. ±0.6초 안에 표본이 없으면 미수신으로 표시하며 보간하지 않습니다.</p>
+</section>
+<section><h2>오류 / 위치 유지 이력</h2><div class="scroll"><table>
+<thead><tr><th>수신 경과(s)</th><th>종류</th><th>사유</th><th>잔차(cm)</th></tr></thead>
+<tbody id="issues"></tbody></table></div>
+<p class="muted">잔차 30cm는 판정 참고선입니다. FIT FAILED 등 다른 검증 실패와 구분해 확인하세요. 오류 건수는 장치 오류 횟수가 아닌 수신 이벤트 건수입니다.</p>
+</section>
+<section><h2>사용 방법</h2>
+<ol><li>Tag와 차량을 고정하고 COM5를 연결합니다. 연결 시 일부 보드는 재부팅될 수 있으므로 구동부 전원은 차단하세요.</li>
+<li>A0/A1/A2 수신 RAW 거리와 P4 입력, 오류 시점을 함께 확인합니다. 기존 로그도 불러올 수 있습니다.</li>
+<li>CSV와 원본 로그를 저장합니다. 브라우저를 닫으면 저장하지 않은 기록은 사라집니다.</li></ol>
+<p class="muted">최대 100,000행 또는 이벤트 / 로그 파일 최대 20MiB. 한도 도달 시 명시적으로 수집을 중단합니다. CSV는 이벤트별 행으로 저장하며 서로 다른 시점의 값을 같은 측정처럼 합치지 않습니다.
+불러오기 그래프는 P4 부팅시간 또는 10Hz 텔레메트리 순서를 사용한 근사 시간입니다. 장치의 DW3000 진단/필터 전 값은 현재 패킷에 없어 표시할 수 없습니다.</p>
+</section>
+<script src="uwb_monitor_core.js"></script>
+<script src="uwb_monitor.js"></script>
+</main></body></html>

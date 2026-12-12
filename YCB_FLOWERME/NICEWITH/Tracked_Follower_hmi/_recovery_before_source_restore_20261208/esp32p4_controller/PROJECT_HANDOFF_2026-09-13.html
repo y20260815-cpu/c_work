@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>UWB 추종 차량 작업 인수인계 — 2026-09-13</title>
+  <style>
+    :root{color-scheme:dark;--bg:#07110e;--card:#0e1c18;--line:#29443a;--text:#eaf7f1;--muted:#9db3aa;--lime:#baf36c;--cyan:#62dfcf;--warn:#ffd166;--red:#ff7373}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,"Malgun Gothic",sans-serif}
+    main{max-width:1120px;margin:auto;padding:28px 20px 70px}h1{margin:0 0 5px;font-size:30px}h2{margin:32px 0 12px;color:var(--lime);font-size:20px}h3{margin:20px 0 8px;color:var(--cyan);font-size:16px}
+    p{margin:8px 0}.muted{color:var(--muted)}.banner,.card{border:1px solid var(--line);border-radius:13px;background:var(--card);padding:16px 18px;margin:12px 0}.banner{border-color:#806e32;background:#211e0d}.bad{color:var(--red)}.good{color:var(--lime)}
+    table{width:100%;border-collapse:collapse;background:var(--card)}th,td{padding:9px 11px;text-align:left;vertical-align:top;border:1px solid var(--line)}th{color:var(--cyan);width:26%}code,pre{font-family:Consolas,monospace;background:#06100d}code{padding:2px 5px;border-radius:4px}pre{overflow:auto;padding:13px;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap}li{margin:5px 0}a{color:var(--cyan)}.pill{display:inline-block;padding:3px 9px;border-radius:999px;background:#263d17;color:var(--lime);font-weight:700}
+  </style>
+</head>
+<body><main>
+  <h1>UWB 추종 차량 작업 인수인계</h1>
+  <p class="muted">기록일: 2026-09-13 · 기준 프로젝트: SynologyDrive 최종 작업본</p>
+  <p class="muted">원본 프로젝트의 과거 인수인계 기록입니다. 아래 경로와 빌드 상태는 이 복사본에 적용되지 않습니다.</p>
+
+  <div class="banner">
+    <strong>가장 중요한 현재 상태</strong>
+    <p>ESP32 최신 소스는 거리 우선 추종으로 변경하고 빌드한 뒤 <strong class="good">새 수정본은 빌드 완료했으며 COM4 사용 중으로 플래시 대기 중이다.</strong> 시뮬레이터는 <strong>R0913-15</strong>이 실제 HTML에 반영됐다. 시뮬레이터 통과는 실차 동작 검증을 뜻하지 않는다.</p>
+  </div>
+
+  <h2>1. 프로젝트와 사용 경로</h2>
+  <table>
+    <tr><th>ESP32-P4 controller</th><td><code>C:\Users\mot\SynologyDrive\6k2jvr_work\prj_HMI\UWB-DW3000\esp32p4_controller</code></td></tr>
+    <tr><th>시뮬레이터</th><td><code>C:\Users\mot\SynologyDrive\6k2jvr_work\prj_HMI\UWB-DW3000\uwb_follow_simulator.html</code></td></tr>
+    <tr><th>Anchor</th><td><code>...\UWB-DW3000\anchor_robot</code></td></tr>
+    <tr><th>TAG</th><td><code>...\UWB-DW3000\tag_target</code></td></tr>
+    <tr><th>공유 코드</th><td><code>...\UWB-DW3000\shared</code></td></tr>
+    <tr><th>STM32</th><td><code>C:\Users\mot\SynologyDrive\6k2jvr_work\prj-stm32ide\vcu\ycbrain\2026ydriver</code></td></tr>
+    <tr><th>ESP32 빌드 폴더</th><td><code>build_synced</code> 사용. 이전 비동기화 산출물인 <code>build_mot</code>를 사용하지 않는다.</td></tr>
+  </table>
+
+  <h2>2. UWB 장착 구조와 용어</h2>
+  <div class="card">
+    <ul>
+      <li><strong>A0–A1:</strong> 차량에 고정된 두 앵커 사이 거리. 설정 메뉴 <strong>14 차량폭(cm)</strong>을 총 간격으로 사용한다.</li>
+      <li><strong>TAG–A0 / TAG–A1:</strong> 시간에 따라 변하는 실제 UWB 측정 거리. 위치 보정, 필터, 거리·각도 계산, 앞뒤 이력 판단에 이 두 값을 쓴다.</li>
+      <li>두 앵커는 차량 중심보다 <strong>전방 60cm</strong>에 같은 전후 위치로 배치한다.</li>
+      <li>차량 중심이 이동과 표시의 기준점이다. 초기 추종 시작 때 TAG는 반드시 차량 전방에 둔다.</li>
+      <li>두 거리만으로는 앞뒤 대칭 후보가 생기므로 정지 상태에서 절대적인 앞뒤 판정은 불가능하다.</li>
+    </ul>
+  </div>
+
+  <h2>3. 현재 추종 계산 흐름</h2>
+  <pre>TAG–A0 / TAG–A1 수신 (약 100ms)
+ → 유효성 검사와 삼각부등식 오차 보정
+ → 완전한 거리 쌍만 사용, 누락 시 최근 값 최대 300ms 유지
+ → Median3 + 거리 게이트 + EWMA 필터
+ → 차량폭과 전방 60cm 오프셋으로 차량 중심 기준 거리·각도 계산
+ → 거리별 각도 허용값 및 필터 비율 적용
+ → 전진/후진 후보와 조향 계산
+ → 기동 보조 및 CAN 모터 명령</pre>
+
+  <h3>거리별 추종 비율</h3>
+  <table>
+    <tr><th>거리</th><td>1m</td><td>3m</td><td>5m</td><td>10m</td><td>20m</td></tr>
+    <tr><th>조향 허용각 비율</th><td>100%</td><td>200%</td><td>300%</td><td>400%</td><td>500%</td></tr>
+    <tr><th>각도 필터 반영 비율</th><td>100%</td><td>80%</td><td>60%</td><td>50%</td><td>40%</td></tr>
+  </table>
+  <p>원거리에서는 대략적인 방향으로 접근하고 근거리에서는 더 정밀하게 조향한다. 거리 보정 한도와 300ms 보존 시간은 별도로 유지한다.</p>
+
+  <h2>4. 앞뒤 판정과 거리 증가 보정</h2>
+  <div class="card">
+    <p>추종을 새로 시작하면 이전 앞뒤 이력을 지우고 <strong>전방 후보로 시작</strong>한다. 이후 TAG–A0/TAG–A1 거리의 연속 변화와 직진 모터 명령을 비교한다.</p>
+    <ul>
+      <li>평균 명령 속도 20cm/s 이상, 좌우 명령 차이가 평균의 25% 이하인 직진 구간만 사용</li>
+      <li>최소 1초·10개 표본 동안 선택 후보 거리가 30cm 이상 증가</li>
+      <li>반대 후보의 누적 예측 오차가 15cm 이상 더 작을 때만 후보 변경</li>
+      <li>300ms 넘는 수신 간격과 300cm/s를 넘는 거리 급변은 증거에서 제외</li>
+      <li>후보 변경 시 300ms 동안 모터 목표를 0으로 보낸 뒤 방향 전환</li>
+      <li>변경 후 3초 동안 재변경 금지</li>
+    </ul>
+    <p class="bad">한계: 실제 주행 거리 대신 모터 명령을 사용한다. 헛바퀴, 정지된 모터, 움직이는 TAG에서는 오판할 수 있다. 자이로와 실제 오도메트리를 추가하면 개선 가능하다.</p>
+  </div>
+
+  <h2>5. 회전과 도착 정렬</h2>
+  <table>
+    <tr><th>거리 우선 추종</th><td>정지거리 밖에서는 큰 방향 오차에도 제자리 회전하지 않는다. 전진 또는 후진을 유지하면서 좌우 차동 조향으로 거리를 줄인다.</td></tr>
+    <tr><th>주행 조향</th><td>큰 각도에서 기본 속도는 최소 65%를 유지하고, 조향 차이는 기본 속도의 최대 75%로 제한하여 두 바퀴가 같은 이동 방향을 유지한다.</td></tr>
+    <tr><th>도착 기준</th><td>전진 접근은 0°, 후진 접근은 180°를 기준으로 한다.</td></tr>
+    <tr><th>최종 정렬</th><td>정지거리 안에서 오차가 3°보다 크면 이동 없이 회전. ±3°에서 정렬 완료, 이후 ±5°를 넘으면 재정렬.</td></tr>
+    <tr><th>정지 히스테리시스</th><td>정렬 완료 뒤 거리 +15cm 범위와 ±5° 범위 안에서는 계속 정지하여 측정 흔들림으로 재출발하지 않게 한다.</td></tr>
+    <tr><th>수동/비상정지</th><td>위 자동 도착 정렬을 거치지 않고 즉시 기존 정지 절차를 따른다.</td></tr>
+  </table>
+
+  <h2>6. 수동 조작과 기동 제어</h2>
+  <ul>
+    <li>짧은 누름은 300ms 이내, 긴 누름은 600ms 이상으로 구분하는 방향으로 구현됐다.</li>
+    <li>버튼을 놓으면 정지 명령이 주기 지연을 우회하도록 처리했다.</li>
+    <li>전진/후진과 좌/우 동시 입력을 허용한다. 콤보키의 안쪽 바퀴는 현재 50%이며, 과거 강제 0 적용은 원복됐다.</li>
+    <li>수동 조작은 설정 6/7, 추종은 설정 5/4의 가속/감속 시간을 사용한다.</li>
+    <li>기동 보조는 설정 최고 추종속도와 별도로 동작하며, 전류 피크 후 감소와 방향에 맞는 두 RPM 상승을 함께 성공 증거로 본다.</li>
+    <li>모터 드라이버 RPM은 정지 상태에서도 남거나 비정상일 수 있으므로 실제 차량 이동의 단독 증거로 쓰면 안 된다.</li>
+  </ul>
+
+  <h2>7. CAN, 전류, EMB와 화면</h2>
+  <ul>
+    <li>전류 텔레메트리: CAN 0x5B9의 uint16, 단위 A×10, 유효시간 500ms 및 구형 형식 fallback.</li>
+    <li>EMB 표시: CAN 0x5B8 byte7 bit3의 드라이버 릴레이 상태. 실제 EMB가 장착되지 않아도 화면에 상태를 표시한다.</li>
+    <li>시뮬레이터와 LCD 그래프에는 전압·전류가 추가됐다.</li>
+    <li>LCD와 제어는 시뮬레이터와 같은 차량 중심 기준을 사용한다. A0는 전방 좌측, A1은 후방 우측이며 양의 각도는 차량 우측, 음의 각도는 차량 좌측이다.</li>
+    <li>LCD 180° 장착을 반영했고 LiDAR 점은 다른 그림에 가리지 않도록 최상단에 그린다.</li>
+  </ul>
+
+  <h2>8. 시뮬레이터 상태</h2>
+  <div class="card">
+    <p><span class="pill">R0913-15</span> 파일을 연 뒤 <strong>Ctrl+F5</strong>로 강력 새로고침한다.</p>
+    <ul>
+      <li>마우스로 TAG 이동, 클릭하면 고정, 다시 클릭하면 해제</li>
+      <li>TAG 옆에 차량 중심 기준 거리(mm)와 각도(deg) 표시</li>
+      <li>표시 명칭은 TAG–A0 / TAG–A1로 정리</li>
+      <li>기본 앞뒤 모드: 전방 시작 / 거리 이력 보정</li>
+      <li>비교용 모드: 주행 시험에서만 마우스 TAG의 앞뒤 기준 제공. UART 연결 시 사용하지 않음.</li>
+      <li>정지거리까지는 이동하면서 조향하고, 도착한 뒤에만 최종 각도 정렬을 위해 제자리 회전한다.</li>
+      <li>CSV 저장·다운로드 기능 포함</li>
+    </ul>
+  </div>
+
+  <h2>9. 최신 빌드와 플래시 상태</h2>
+  <table>
+    <tr><th>최신 바이너리</th><td><code>build_synced\esp32p4_controller.bin</code></td></tr>
+    <tr><th>SHA-256</th><td><code>703dd830986e175321e0c3a06dec397a2e107c009e80dafbe2558eaa48526382</code></td></tr>
+    <tr><th>크기</th><td>2,593,520 bytes</td></tr>
+    <tr><th>빌드</th><td class="good">성공</td></tr>
+    <tr><th>최신 바이너리 플래시</th><td class="good">COM4 기록 및 해시 검증 완료</td></tr>
+    <tr><th>현재 플래시 SHA-256</th><td><code>703dd830986e175321e0c3a06dec397a2e107c009e80dafbe2558eaa48526382</code></td></tr>
+    <tr><th>포트/장치</th><td>ESP32-P4는 COM4, 칩 rev 1.3, 16MB. 플래시 전 시뮬레이터/시리얼 모니터에서 COM4 해제 필요.</td></tr>
+  </table>
+
+  <h2>10. 주요 구현 파일</h2>
+  <table>
+    <tr><th>실차 통합</th><td><code>main/main.cpp</code></td></tr>
+    <tr><th>거리쌍 보정/보존</th><td><code>main/uwb_geometry.h</code></td></tr>
+    <tr><th>앞뒤 이동 이력</th><td><code>main/uwb_motion_history.h</code></td></tr>
+    <tr><th>거리 증가 후보 보정</th><td><code>main/uwb_divergence.h</code></td></tr>
+    <tr><th>전진/후진 선택</th><td><code>main/follow_direction.h</code></td></tr>
+    <tr><th>거리별 필터/조향</th><td><code>main/follow_filter.h</code></td></tr>
+    <tr><th>도착 방향 정렬</th><td><code>main/follow_stop.h</code></td></tr>
+    <tr><th>거리 우선 조향</th><td><code>main/main.cpp</code>, <code>tools/uwb_follow_model.js</code></td></tr>
+    <tr><th>시뮬레이터 공통 모델</th><td><code>tools/uwb_follow_model.js</code></td></tr>
+    <tr><th>세부 시험 기록</th><td><code>tests/UWB_DIVERGENCE.md</code>, <code>tests/FOLLOW_STOP.md</code>, <code>tests/TAG_RANGE_TRACKING.md</code></td></tr>
+  </table>
+
+  <h2>11. 검증 명령</h2>
+  <pre>node tests/uwb_follow_model.cjs
+node tests/uwb_divergence.cjs
+node tests/follow_stop.cjs
+node tests/simulator_smoke.cjs ..\uwb_follow_simulator.html
+node tests/csv_recorder_test.cjs ..\uwb_follow_simulator.html
+node tests/browser_follow.cjs ..\uwb_follow_simulator.html</pre>
+  <p>ESP-IDF 빌드는 IDF 5.5.3 환경에서 다음처럼 수행한다.</p>
+  <pre>cmd /c "call C:\Users\mot\.espressif\frameworks\esp-idf-v5.5.3\export.bat &amp;&amp; python C:\Users\mot\.espressif\frameworks\esp-idf-v5.5.3\tools\idf.py -B build_synced build"</pre>
+
+  <h2>12. 다음 작업 순서</h2>
+  <ol>
+    <li>이 문서와 <code>build_synced/build_verification.json</code>을 확인한다.</li>
+    <li>최신 소스가 다시 빌드되는지 확인한다.</li>
+    <li>최신 <code>build_synced</code> 산출물은 COM4에 플래시하고 해시 검증까지 완료했다.</li>
+    <li>실차 시험은 TAG를 반드시 전방에 놓고 FOLLOW를 새로 시작한다.</li>
+    <li>TAG–A0/TAG–A1, 계산 거리·각도, 좌우 명령, RPM, 전류를 함께 기록한다.</li>
+    <li>실차에서 회전 오차가 줄지 않으면 출력 증가부터 하지 말고, 계산 각도와 실제 회전 방향이 일치하는지 먼저 확인한다.</li>
+    <li>앞뒤 오판이 계속되면 자이로 회전각 또는 신뢰 가능한 실제 이동량을 융합한다. 모터 명령/RPM만으로 실제 이동을 확정하지 않는다.</li>
+  </ol>
+
+  <h2>13. 주의할 점</h2>
+  <ul>
+    <li>작업 트리는 기존부터 수정·미추적 파일이 매우 많다. 관련 없는 변경을 되돌리거나 삭제하지 않는다.</li>
+    <li>시뮬레이터의 기준 제공 모드는 알고리즘의 앞뒤 모호성을 우회하는 시험 기능이다. 실차 성능 증거로 사용하지 않는다.</li>
+    <li>현재 최신 펌웨어는 빌드만 완료됐다. “적용됐다”와 “플래시됐다”를 구분해서 보고한다.</li>
+    <li>실차 이동 여부는 화면의 드라이버 RPM만으로 판단하지 않는다.</li>
+  </ul>
+
+  <script type="application/json" id="handoff-machine-state">
+  {"date":"2026-09-13","simulator_version":"R0913-15","esp32_build":"passed_forward_only_shadow_probe","esp32_flashed":true,"binary_sha256":"41d615d85fa1830abfe8ba3ec37eb52820c53bfff3fb22707c4607b88b630801","binary_size_bytes":2593648,"anchor_layout":"A0_front_left_A1_rear_right","anchor_lateral_gap_cm":80,"anchor_longitudinal_gap_cm":120,"initial_tag_hemisphere":"front","physical_validation":"pending_after_flash"}
+  </script>
+</main></body></html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tracked Follower HMI OTA</title>
+<style>
+body{max-width:640px;margin:48px auto;padding:16px;background:#0f172a;color:#fff;font:18px sans-serif}
+input,button{box-sizing:border-box;width:100%;margin:12px 0;padding:14px;font:inherit}
+progress{width:100%}#status{white-space:pre-wrap}
+</style>
+<h1>P4 HMI 업데이트</h1>
+<p>차량을 정지시키고 전원을 유지하세요. 신뢰할 수 있는 같은 Wi-Fi에서만 사용하세요.</p>
+<p><strong>esp32p4_controller.bin</strong>을 선택하세요.
+부트로더·파티션·merged 바이너리는 업로드하지 마세요.</p>
+<form id="form">
+<label>P4 앱 바이너리
+<input id="file" type="file" accept=".bin" required></label>
+<button id="upload" type="submit">업로드 및 업데이트</button>
+</form>
+<progress id="progress" max="100" value="0"></progress>
+<p id="status">대기 중</p>
+<script>
+const form=document.getElementById('form'),button=document.getElementById('upload');
+const status=document.getElementById('status'),progress=document.getElementById('progress');
+form.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(button.disabled)return;
+  const file=document.getElementById('file').files[0];
+  if(!file){
+    status.textContent='펌웨어 파일을 선택하세요.';return;
+  }
+  button.disabled=true;progress.value=0;status.textContent='업로드 중: 전원을 끄지 마세요.';
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/update');xhr.timeout=330000;
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=Math.round(100*e.loaded/e.total);};
+  xhr.onload=()=>{
+    if(xhr.status===200){progress.value=100;status.textContent='검증 완료. HMI가 재시작합니다.';}
+    else{status.textContent='업데이트 실패: '+xhr.responseText;button.disabled=false;}
+  };
+  xhr.onerror=()=>{status.textContent='연결이 끊겼습니다. HMI의 결과를 확인한 후 다시 시도하세요.';button.disabled=false;};
+  xhr.ontimeout=()=>{status.textContent='시간 초과. HMI의 결과를 확인하세요.';button.disabled=false;};
+  xhr.send(file);
+});
+</script>
+</html>

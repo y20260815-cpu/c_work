@@ -1,0 +1,39 @@
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><div class="mark">UW</div><div><h1>UWB FOLLOW LAB</h1><div class="subtitle">4WD 이동차 실시간 추종 시뮬레이터 · 단위 mm</div></div></div>
+    <div class="header-actions"><div class="status"><i class="dot"></i><span id="runLabel">SIM RUNNING</span><span style="font-size:11px">R0913-38</span></div><button id="serialBtn">UART 연결</button><button id="resetBtn">초기화</button><button id="runBtn" class="primary">일시정지</button></div>
+  </header>
+  <main>
+    <section class="stage-wrap">
+      <div class="stage-title"><div><div class="eyebrow">20 M × 20 M TEST YARD</div><h2>차량 주행 영역</h2></div><div class="legend"><span style="--c:var(--lime)">Tag</span><span style="--c:var(--cyan)">UWB</span><span style="--c:#55e67a">정상 슬립</span><span style="--c:var(--red)">과다 슬립</span><span style="--c:#ffd05c">전방 유효 한계</span></div></div>
+      <div class="canvas-shell"><canvas id="yard"></canvas><div class="hint">마우스를 움직여 Tag를 이동 · 클릭하면 위치 고정</div><div class="coord" id="mouseCoord">X 0 · Y 0</div></div>
+      <div class="chart-card"><div class="chart-head"><h3>시간별 주행 추정</h3><div class="chart-legend"><span><i style="--c:#baf36c"></i>요청 속도</span><span><i style="--c:#4aa3ff"></i>최종 명령</span><span><i style="--c:#65e5d2"></i>추정 속도</span><span><i style="--c:#ffad57"></i>남은 거리</span><span><i style="--c:#ff7db7"></i>TAG↔A0</span><span><i style="--c:#6de7ff"></i>TAG↔A1</span><span><i style="--c:#38d6ff"></i>TAG 각도</span><span><i style="--c:#b68cff"></i>M1/M2 명령·드라이버 RPM</span><span><i style="--c:#ffd05c"></i>전압 V</span><span><i style="--c:#ff6969"></i>전류 A</span></div></div><canvas id="timeline"></canvas><div class="chart-tip" id="chartTip"></div></div>
+    </section>
+    <aside>
+      <div class="card"><div class="card-head"><h3>TAG 중심 위치</h3><span class="pill">SIM 좌표</span></div><div class="metric-grid">
+        <div class="metric"><label>TAG 중심 X / Y · mm</label><strong id="tagCenterXY" style="font-size:15px">--</strong></div><div class="metric"><label>차량 중심 X / Y · mm</label><strong id="vehicleCenterXY" style="font-size:15px">--</strong></div>
+        <div class="metric"><label>중심 간 거리 · mm</label><strong id="centerDistance">--</strong></div><div class="metric"><label>차량 정면 기준 각도 · °</label><strong id="centerBearing">--</strong></div>
+        <div class="metric"><label>전후 위치 · mm (전방 +)</label><strong id="tagForward">--</strong></div><div class="metric"><label>좌우 위치 · mm (오른쪽 +)</label><strong id="tagLateral">--</strong></div>
+      </div><div class="subtitle" style="margin-top:8px">차량 중심 기준 · 정면 0°, 오른쪽 +90°, 왼쪽 -90°, 후방 ±180°<br>시뮬레이터 좌표로 계산하며 실제 UWB 측정 위치와 구분합니다.</div></div>
+      <div class="card" id="csvCard"><div class="card-head"><h3>CSV 주행 기록</h3><span class="pill" id="csvStatus" role="status">대기 · 0행</span></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="csvRecordBtn" class="primary">기록 시작</button><button id="csvDownloadBtn" disabled>CSV 다운로드</button><button id="csvClearBtn" disabled>기록 비우기</button></div><div class="subtitle" style="margin-top:9px">약 100ms 주기 · 그래프 60초 제한과 별도로 기록<br>화면 초기화 전 기록 유지 · 페이지를 닫기 전에 다운로드하세요.<br>명령값과 드라이버 RPM을 저장하며 실제 STM32 PWM 측정값은 아닙니다.</div></div>
+      <div class="card"><div class="card-head"><h3>UWB 측위</h3><span class="pill">LIVE</span></div><div class="metric-grid"><div class="metric"><label>TAG ↔ A0 거리</label><strong id="rangeL">0</strong><small>mm</small></div><div class="metric"><label>TAG ↔ A1 거리</label><strong id="rangeR">0</strong><small>mm</small></div><div class="metric"><label>TAG 거리</label><strong id="distance">0</strong><small>mm</small></div><div class="metric"><label>방위각</label><strong id="bearing">0.0</strong><small>°</small></div></div></div>
+      <div class="card"><div class="card-head"><h3>4 모터 출력</h3><span class="pill">%</span></div><div class="motor-grid"><div class="motor"><div class="top"><span>앞 좌측</span><span>FL</span></div><strong id="fl">0</strong><div class="bar"><i id="flb"></i></div></div><div class="motor"><div class="top"><span>앞 우측</span><span>FR</span></div><strong id="fr">0</strong><div class="bar"><i id="frb"></i></div></div><div class="motor"><div class="top"><span>뒤 좌측</span><span>RL</span></div><strong id="rl">0</strong><div class="bar"><i id="rlb"></i></div></div><div class="motor"><div class="top"><span>뒤 우측</span><span>RR</span></div><strong id="rr">0</strong><div class="bar"><i id="rrb"></i></div></div></div><div class="slip-row"><span>회전 슬립 추정</span><strong id="slipState"><i class="slip-led"></i>정상 · 0%</strong></div></div>
+      <div class="card"><div class="card-head"><h3>EZE V / CAN 상태</h3><span class="pill" id="rxState">OFFLINE</span></div><div class="metric-grid" style="margin-bottom:9px"><div class="metric"><label>모터드라이버 전압</label><strong id="canVoltage">--.-</strong><small>V</small></div><div class="metric"><label>CAN RX 0x5B8</label><strong id="canRx">WAIT</strong></div></div><div id="driveFeedback">CAN TX / RX: --</div><pre id="serialLog" class="serial-log">UART 연결 대기 중</pre></div>
+      <div class="card"><div class="card-head"><h3>제어 파라미터</h3><span class="pill">TUNING</span></div>
+        <div class="control"><div class="row"><span>01 정지거리</span><output id="stopOut"></output></div><input id="stopDist" type="range" min="10" max="300" step="5" value="20"></div>
+        <div class="control"><div class="row"><span>02 최대 추종거리</span><output id="maxDistanceOut"></output></div><input id="maxDistance" type="range" min="3" max="20" step="1" value="20"></div>
+        <div class="control"><div class="row"><span>03 최대 추종속도</span><output id="speedOut"></output></div><input id="maxSpeed" type="range" min="0.1" max="1.0" step="0.1" value="1.0"></div>
+        <div class="control"><div class="row"><span>04 근접속도</span><output id="nearSpeedOut"></output></div><input id="nearSpeed" type="range" min="0.1" max="1.0" step="0.1" value="0.3"></div>
+        <div class="control"><div class="row"><span>05 추종감속시간</span><output id="decelTimeOut"></output></div><input id="decelTime" type="range" min="0.5" max="5.0" step="0.1" value="0.5"></div>
+        <div class="control"><div class="row"><span>06 추종가속시간</span><output id="accelTimeOut"></output></div><input id="accelTime" type="range" min="0.5" max="5.0" step="0.1" value="0.5"></div>
+        <div class="control"><div class="row"><span>07 회전 게인</span><output id="turnOut"></output></div><input id="turnGain" type="range" min="0.5" max="3.5" step="0.1" value="2.0"></div>
+        <div class="control"><div class="row"><span>08 회전 PWM 출력</span><output id="turnPwmOut">100%</output></div><input id="turnPwm" type="range" min="0" max="100" step="5" value="100"></div>
+        <div class="control"><label>차폭 (cm) <input title="A0/A1 좌우 간격" id="carWidth" type="number" min="20" max="500" value="80"></label><div id="estimateText">TAG ---</div><div id="shadowState" class="subtitle">전방 유효 한계: --</div><label>DW3000 거리오차 (cm) <input id="sensorError" type="number" min="1" max="100" step="1" value="10"></label><label>한계영역 배율 <select id="shadowMultiplier"><option value="1">×1</option><option value="2">×2</option><option value="3" selected>×3</option></select></label><label>위치 해 <select id="hemisphereMode"><option value="ranges">전방 해 고정</option></select></label><div id="poseModeLabel"></div><div class="subtitle">A0: 좌측 후방 / A1: 우측 후방 / 기준점: 두 앵커 중앙 / 추종: 전진 전용</div></div>
+        <div class="control"><div class="row"><span>09 추종 회전 RPM</span><output id="pivotOut">500 rpm</output></div><input id="pivotRpm" type="range" min="100" max="2500" step="100" value="500" disabled></div>
+        <div class="formula">vL = v + ω·W/2 &nbsp; | &nbsp; vR = v − ω·W/2<br>1.0 m/s = 2500 rpm = CAN 1000 (100%)</div>
+      </div>
+    </aside>
+  </main>
+</div>
+<script>

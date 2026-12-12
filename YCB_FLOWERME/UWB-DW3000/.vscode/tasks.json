@@ -1,0 +1,88 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "$(tools) Build",
+            "type": "shell",
+            "command": "Set-ExecutionPolicy Bypass -Scope Process -Force; . 'C:\\Users\\admin\\esp-idf-v5.5.3\\export.ps1'; idf.py -B C:\\espbld\\controller build",
+            "options": {
+                "cwd": "${workspaceFolder}/esp32p4_controller"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": ["absolute"],
+                "pattern": {
+                    "regexp": "^(.+):(\\d+):(\\d+):\\s+(warning|error):\\s+(.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "message": 5
+                }
+            }
+        },
+        {
+            "label": "$(zap) Flash",
+            "type": "shell",
+            "command": "Set-ExecutionPolicy Bypass -Scope Process -Force; . 'C:\\Users\\admin\\esp-idf-v5.5.3\\export.ps1'; idf.py -B C:\\espbld\\controller -p COM5 flash",
+            "options": {
+                "cwd": "${workspaceFolder}/esp32p4_controller"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "$(terminal) Monitor",
+            "type": "shell",
+            "command": "Set-ExecutionPolicy Bypass -Scope Process -Force; . 'C:\\Users\\admin\\esp-idf-v5.5.3\\export.ps1'; idf.py -B C:\\espbld\\controller -p COM5 monitor",
+            "options": {
+                "cwd": "${workspaceFolder}/esp32p4_controller"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": false
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "$(rocket) Build+Flash+Monitor",
+            "type": "shell",
+            "command": "Set-ExecutionPolicy Bypass -Scope Process -Force; . 'C:\\Users\\admin\\esp-idf-v5.5.3\\export.ps1'; idf.py -B C:\\espbld\\controller -p COM5 build flash monitor",
+            "options": {
+                "cwd": "${workspaceFolder}/esp32p4_controller"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "$(trash) Clean",
+            "type": "shell",
+            "command": "Set-ExecutionPolicy Bypass -Scope Process -Force; . 'C:\\Users\\admin\\esp-idf-v5.5.3\\export.ps1'; idf.py -B C:\\espbld\\controller fullclean",
+            "options": {
+                "cwd": "${workspaceFolder}/esp32p4_controller"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

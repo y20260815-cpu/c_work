@@ -1,0 +1,20 @@
+# ESP-IDF build output
+build/
+build_*/
+test_build/
+
+# Downloaded ESP-IDF component cache
+managed_components/
+
+# Local recovery files
+_build_recovery/
+recovered_preview.txt
+
+# Synology/Windows conflict copies
+*_DESKTOP-*_Conflict.*
+
+# Editor and OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

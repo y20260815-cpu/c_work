@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DW3000 Git 저장소 정보</title>
+  <style>
+    body { max-width: 900px; margin: 40px auto; padding: 0 20px; font-family: "Malgun Gothic", sans-serif; line-height: 1.7; color: #202124; }
+    h1, h2 { color: #174ea6; }
+    code, pre { font-family: Consolas, monospace; background: #f1f3f4; border-radius: 6px; }
+    code { padding: 2px 5px; }
+    pre { padding: 14px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border: 1px solid #dadce0; text-align: left; }
+    th { width: 180px; background: #f8f9fa; }
+    .ok { color: #137333; font-weight: bold; }
+    .note { padding: 12px 16px; background: #fef7e0; border-left: 4px solid #f9ab00; }
+  </style>
+</head>
+<body>
+  <h1>DW3000 Git 저장소 정보</h1>
+  <p>기록일: 2026-09-12 (Asia/Seoul)</p>
+  <div class="note"><strong>원본 프로젝트의 과거 기록입니다.</strong> 이 복사본은 원본 Git 이력이나 원격 저장소를 사용하지 않습니다. 아래 clone, pull, push 명령은 이 복사본에 사용하지 마세요.</div>
+
+  <h2>저장소 상태</h2>
+  <table>
+    <tr><th>로컬 저장소</th><td><code>C:\Users\admin\SynologyDrive\6k2jvr_work\prj_HMI\UWB-DW3000</code></td></tr>
+    <tr><th>프로젝트 폴더</th><td><code>C:\Users\admin\SynologyDrive\6k2jvr_work\prj_HMI\UWB-DW3000\esp32p4_controller</code></td></tr>
+    <tr><th>원격 저장소</th><td><a href="https://github.com/y20260815-cpu/DW3000">https://github.com/y20260815-cpu/DW3000</a></td></tr>
+    <tr><th>GitHub 계정</th><td><code>y20260815-cpu</code></td></tr>
+    <tr><th>브랜치</th><td><code>main</code> → <code>origin/main</code></td></tr>
+    <tr><th>최신 커밋</th><td><code>9e34c16cf8c786b42fa9cf20bf36a5eb363b94eb</code></td></tr>
+    <tr><th>커밋 메시지</th><td><code>Add hardware controls and sensor UI updates</code></td></tr>
+    <tr><th>동기화 상태</th><td class="ok">로컬과 GitHub 원격 저장소가 동일함</td></tr>
+  </table>
+
+  <h2>다른 컴퓨터에서 처음 받기</h2>
+  <pre><code>git clone https://github.com/y20260815-cpu/DW3000.git
+cd DW3000\esp32p4_controller
+idf.py fullclean
+idf.py build
+idf.py flash monitor</code></pre>
+
+  <h2>이미 받은 저장소 갱신하기</h2>
+  <pre><code>cd &lt;저장소 경로&gt;\DW3000
+git pull origin main
+cd esp32p4_controller
+idf.py fullclean
+idf.py build
+idf.py flash monitor</code></pre>
+
+  <h2>이전 UI가 표시될 때</h2>
+  <p>실제 펌웨어 UI는 <code>esp32p4_controller\main\ui\sweeper_ui.cpp</code>에 구현되어 있다.
+     <code>ui_seting.json</code>과 <code>sweeper_ui_layout.json</code>은 설계·참고용이며 실행 중 자동으로 읽히지 않는다.</p>
+  <div class="note">
+    Synology Drive가 파일의 기존 수정 시간을 보존하면 다른 컴퓨터의 빌드 캐시가 최신이라고 잘못 판단할 수 있다.
+    이 경우 <code>idf.py fullclean</code> 후 다시 빌드하고 새 펌웨어를 플래시한다.
+  </div>
+
+  <h2>변경 내용을 GitHub에 올리기</h2>
+  <pre><code>git add -A
+git commit -m "변경 내용 설명"
+git push origin main</code></pre>
+</body>
+</html>

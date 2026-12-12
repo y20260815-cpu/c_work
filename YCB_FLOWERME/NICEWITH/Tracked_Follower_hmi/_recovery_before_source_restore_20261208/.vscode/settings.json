@@ -1,0 +1,16 @@
+{
+  "cmake.sourceDirectory": "${workspaceFolder}/esp32p4_controller",
+  "idf.espIdfPath": "C:/Users/admin/esp-idf-v5.5.3",
+  "idf.toolsPath": "C:/Users/admin/.espressif",
+  "idf.pythonBinPath": "C:/Users/admin/.espressif/python_env/idf5.5_py3.14_env/Scripts/python.exe",
+  "idf.buildPath": "C:/espbld/tracked_follower_hmi/controller",
+  "idf.buildPathWin": "C:\\espbld\\tracked_follower_hmi\\controller",
+  "idf.adapterTargetName": "esp32p4",
+  "idf.port": "COM22",
+  "idf.monitorNoReset": true,
+  "idf.flashBaudRate": "921600",
+  "idf.flashType": "UART",
+  "idf.currentSetup": "C:/Users/admin/esp-idf-v5.5.3",
+  "idf.portWin": "COM22",
+  "tasks.statusbar.default.hide": true
+}

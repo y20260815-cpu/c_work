@@ -1,0 +1,19 @@
+# Build output and generated dependency trees
+**/build/
+**/build_*/
+**/.pio/
+**/.deps/
+esp32p4_controller/managed_components/
+.cmake-check*/
+
+# Generated/editor state
+**/.vscode/c_cpp_properties.json
+**/.vscode/launch.json
+**/sdkconfig.old
+*.log
+ota_password/
+
+# Downloaded desktop tools and archives
+*.zip
+*.exe
+LD06_라이다/메추라기/

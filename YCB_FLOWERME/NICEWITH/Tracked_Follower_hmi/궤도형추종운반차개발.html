@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>궤도형추종운반차개발</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182432;
+      --muted: #475569;
+      --paper: #fff;
+      --surface: #f3f7fb;
+      --line: #b9c9d8;
+      --link: #125581;
+      --blue: #1e40af;
+      --green: #166534;
+      --yellow: #854d0e;
+      --red: #991b1b;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.65 system-ui, "Malgun Gothic", sans-serif; }
+    a { color: var(--link); }
+    a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .layout { display: grid; grid-template-columns: 275px minmax(0, 1fr); align-items: start; gap: 0; }
+    .sidebar {
+      position: sticky; top: 0; height: 100vh; overflow-y: auto;
+      padding: 20px 16px; background: var(--surface); border-right: 1px solid var(--line);
+    }
+    .sidebar a { display: block; padding: 5px 7px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+    .sidebar a:hover, .sidebar a:focus-visible { background: #dbeafe; }
+    .sidebar .toc-group { color: var(--link); font-weight: 700; }
+    .sidebar ol { list-style: none; padding-left: 10px; margin: 0 0 12px; font-size: .9rem; }
+    .sidebar .toc-title { margin: 0 0 12px; font-size: 1.15rem; }
+    .content { min-width: 0; margin: 0; padding: 0; background: var(--paper); }
+    .doc-part { margin: 0; min-width: 0; padding: clamp(16px, 3vw, 36px); overflow-x: auto; }
+    .doc-part + .doc-part { border-top: 2px solid var(--line); }
+    .doc-part :target, .doc-part:target { scroll-margin-top: 16px; }
+    .doc-part h2:target { outline: 2px solid #60a5fa; outline-offset: 4px; }
+    .doc-part h1, .doc-part h2, .doc-part h3 { line-height: 1.3; }
+    .doc-part h1, .doc-part .part-title { margin: 0 0 14px; font-size: clamp(1.4rem, 3vw, 2rem); }
+    .doc-part h2 { margin-top: 32px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+    .doc-part h3 { margin: 22px 0 8px; font-size: 1.05rem; }
+    .doc-part ul, .doc-part ol { padding-left: 24px; }
+    .lead, .sub, .caption, .small, .doc-part footer, .footer { color: var(--muted); }
+    .small, .doc-part footer, .footer { font-size: .86rem; }
+    .caption { margin: 8px 0 0; text-align: center; font-size: .9rem; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; background: var(--paper); }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    thead th, .commands th { background: #eaf2f8; }
+    .commands td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    code, kbd { color: #18486c; background: #eaf2f8; border-radius: 4px; padding: 1px 4px; }
+    kbd { border: 1px solid var(--line); }
+    pre { overflow: auto; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
+    pre code { padding: 0; background: transparent; }
+    .note, .notice, .archive-note, .warn, .decision {
+      margin: 16px 0; padding: 10px 14px; border-left: 4px solid #a15c13; background: #fff6e5;
+    }
+    .danger { border-left-color: var(--red); background: #fff0f0; }
+    .decision { border-left-color: var(--green); background: #ecf8ef; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 12px; }
+    .card, .diagram, .arch { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+    .recommended { border-color: var(--green); }
+    .term { font-weight: 700; }
+    .diagram { margin: 18px 0; }
+    .diagram svg { display: block; width: 100%; height: auto; max-height: 440px; }
+    .diagram text { font-family: "Malgun Gothic", "Noto Sans KR", sans-serif; }
+    .screen { display: grid; grid-template-columns: 1fr 2fr 1fr; grid-template-rows: minmax(180px, auto) minmax(64px, auto); border: 1px solid var(--line); margin: 16px 0; font-size: .9rem; }
+    .screen > div { border: 1px solid var(--line); padding: 10px; }
+    .screen .manual { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; }
+    .manual span { display: grid; place-items: center; border: 1px solid var(--line); }
+    .manual .blue { background: #e0edff; color: var(--blue); }
+    .manual .purple { background: #f2eaff; color: #5b21b6; }
+    .tag, .good, .yes { color: var(--green); }
+    .lidar { color: var(--yellow); }
+    .no { color: var(--red); }
+    .arch { overflow: auto; }
+    .flow { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 790px; }
+    .node { flex: 1; min-width: 145px; padding: 12px; border: 1px solid var(--blue); border-radius: 8px; background: #fff; text-align: center; }
+    .node.green { border-color: var(--green); }
+    .node.yellow { border-color: var(--yellow); }
+    .arrow { color: var(--muted); font-weight: 700; white-space: nowrap; }
+    .skip-link { position: absolute; left: 12px; top: 8px; z-index: 2; background: #fff; padding: 8px; transform: translateY(-150%); }
+    .skip-link:focus { transform: none; }
+    @media (max-width: 720px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+    @media print {
+      .layout { display: block; }
+      .sidebar, .skip-link { display: none; }
+      .doc-part { padding: 0; overflow: visible; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<a class="skip-link" href="#vehicle-guide">본문 바로가기</a>
+<div class="layout">
+  <nav class="sidebar" aria-label="통합 문서 목차">
+    <h2 class="toc-title">목차</h2>
+    <a class="toc-group" href="#vehicle-guide">운반차 안내</a>
+    <ol>
+      <li><a href="#system">1. 장치 구성</a></li>
+      <li><a href="#setup">2. 앵커 설치 및 센서 설정</a></li>
+      <li><a href="#follow">3. 추종 운전</a></li>
+      <li><a href="#pwm">4. 거리·각도별 M1/M2 명령표</a></li>
+      <li><a href="#diagnostics">5. HMI 상태 확인</a></li>
+      <li><a href="#service">6. 빌드·플래시 및 시리얼 모니터</a></li>
+    </ol>
+    <a class="toc-group" href="#user-manual">HMI 사용자설명서</a>
+    <ol>
+      <li><a href="#user-manual-1">1. 메인 화면 구성</a></li>
+      <li><a href="#user-manual-2">2. 기본 조작</a></li>
+      <li><a href="#user-manual-3">3. 추종 및 센서 표시</a></li>
+      <li><a href="#user-manual-4">4. 센서 설정 쉽게 이해하기</a></li>
+      <li><a href="#user-manual-5">5. 일반 설정 메뉴</a></li>
+      <li><a href="#user-manual-6">6. P4 Wi-Fi OTA 업데이트</a></li>
+      <li><a href="#user-manual-7">7. 표시 이상 및 점검</a></li>
+    </ol>
+    <a class="toc-group" href="#controller-design">ESP32-P4 개발 설계서</a>
+    <ol>
+      <li><a href="#controller-design-1">1. 시스템 구성과 데이터 경로</a></li>
+      <li><a href="#controller-design-2">2. DW3000 제어와 거리 측정</a></li>
+      <li><a href="#controller-design-3">3. 펌웨어 구성</a></li>
+      <li><a href="#controller-design-4">4. 앵커 역할과 P4 배선</a></li>
+      <li><a href="#controller-design-5">5. TAG 데이터와 유효 마스크</a></li>
+      <li><a href="#controller-design-6">6. P4 위치 계산과 추종</a></li>
+      <li><a href="#controller-design-7">7. 신호 손실과 정지 조건</a></li>
+      <li><a href="#controller-design-8">8. 앵커 간 거리 자동 측정</a></li>
+      <li><a href="#controller-design-9">9. 빌드·플래시·시운전</a></li>
+      <li><a href="#controller-design-10">10. 시리얼 진단</a></li>
+      <li><a href="#controller-design-11">11. 소스와 초기 설계 자료</a></li>
+    </ol>
+  </nav>
+  <main class="content">
+<article id="vehicle-guide" class="doc-part">
+<header>
+    <h1>궤도형추종운반차개발</h1>
+    <p>운반차는 사용자가 소지한 UWB TAG의 위치를 계산해 좌우 궤도의 속도를 다르게 제어하며 후진으로 추종합니다. ESP32-P4는 TAG 위치, 라이다 스캔, 운전 상태 및 모터 피드백을 HMI에 표시합니다.</p>
+  </header>
+  <section id="system">
+    <h2>1. 장치 구성</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">장치</th><th scope="col">역할</th><th scope="col">프로젝트</th></tr></thead>
+      <tbody>
+        <tr><td>ESP32-P4</td><td>HMI, UWB 위치 계산, 라이다 수신, 추종 판단 및 CAN 명령</td><td><code>esp32p4_controller</code></td></tr>
+        <tr><td>UWB 앵커 A0·A1·A2</td><td>A0는 동기화 신호를 보내고, 세 앵커는 TAG의 거리 측정에 응답합니다.</td><td><code>anchor_robot</code></td></tr>
+        <tr><td>UWB TAG</td><td>세 앵커까지의 거리를 측정하고 유효 정보와 함께 전송합니다.</td><td><code>tag_target</code></td></tr>
+        <tr><td>LD06 라이다</td><td>주변을 스캔하여 대상 및 장애물 거리를 확인합니다.</td><td>ESP32-P4에 연결</td></tr>
+        <tr><td>모터 드라이버</td><td>CAN 명령에 따라 M1(L)·M2(R) 궤도를 구동하고 회전수를 보고합니다.</td><td>CAN 명령 <code>0x701</code>, 피드백 <code>0x5B8</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>실기에서는 TAG 측정 데이터가 ESP-NOW로 온보드 ESP32-C6에 전달되고, C6가 SDIO를 통해 P4로 전달합니다.</p>
+  </section>
+
+  <section id="setup">
+    <h2>2. 앵커 설치 및 센서 설정</h2>
+    <p>A0·A1·A2는 같은 높이의 평면에 고정합니다. 라이다 화면에서는 중심을 지나는 수평선에 <strong>A1 — 라이다 — A0</strong> 순으로 표시하고, A2는 그 수평선 위쪽에 표시합니다. 라이다는 A0·A1의 중점으로 계산합니다.</p>
+    <ol>
+      <li>센서 설정에 실제 <strong>A0–A1, A0–A2, A1–A2 거리</strong>를 cm로 입력합니다. 기존 설치값을 알고 있다면 그대로 사용할 수 있습니다.</li>
+      <li><strong>A2 높이</strong>에는 세 앵커의 공통 지면 기준 높이를 입력합니다. <strong>TAG 상대높이</strong>는 TAG의 지면 기준 높이에서 A2 높이를 뺀 값입니다.</li>
+      <li>자동 측정이 필요하면 하단 <strong>앵커거리측정</strong> 버튼을 누릅니다. 측정 결과를 검토하고 적용한 뒤 센서 설정 화면에서 <strong>SAVE</strong>를 눌러 저장합니다.</li>
+    </ol>
+    <p>자동 측정은 앵커 쌍마다 유효값 8~12개를 요구합니다. 변동폭 허용 기준은 20 cm입니다. 유효값이 12개면 최고·최저를 하나씩 제외한 10개로 변동폭을 구하고, 8~11개면 유효값 전체를 사용합니다. TAG에서 각 앵커까지의 실시간 거리는 설치 설정에 입력하는 앵커끼리의 거리와 용도가 다릅니다.</p>
+  </section>
+
+  <section id="follow">
+    <h2>3. 추종 운전</h2>
+    <p>추종 거리는 <strong>라이다 위치에서 TAG까지의 수평 거리</strong>입니다. 화면 아래쪽이 <strong>0°</strong>이며, A1 쪽 왼쪽이 <strong>+90°</strong>, A0 쪽 오른쪽이 <strong>−90°</strong>입니다. 추종 범위는 <strong>−60°~+60°</strong>이고, 범위를 벗어나면 두 모터에 정지 명령을 보냅니다.</p>
+    <ol>
+      <li>운반차가 정지한 상태에서 TAG 위치와 방향이 HMI에 정상 표시되는지 확인합니다.</li>
+      <li>TAG를 추종 범위 안에 두고 FOLLOW를 켭니다.</li>
+      <li>TAG가 0°에 있으면 두 궤도가 같은 속도로 후진합니다. 왼쪽이면 M2(R), 오른쪽이면 M1(L)의 후진 명령 크기가 커집니다.</li>
+      <li>정지거리 부근에서는 감속합니다. 위치가 유효하지 않거나 추종 경로에 가까운 장애물이 감지되면 제어 조건에 따라 감속 또는 정지합니다.</li>
+    </ol>
+    <p class="note">최초 구동 확인은 궤도를 바닥에서 띄우거나 구동력을 차단한 상태에서 진행합니다. 좌우 회전 방향과 비상정지를 확인한 뒤 저속으로 시험합니다.</p>
+  </section>
+
+  <section id="pwm">
+    <h2>4. 거리·각도별 M1/M2 명령표</h2>
+    <p>각 칸은 <strong>M1(L) / M2(R)</strong> 순서이며 단위는 %입니다. 음수 명령은 후진입니다. 오른쪽 각도는 같은 크기의 왼쪽 각도에서 M1과 M2 값을 서로 바꿔 읽습니다.</p>
+    <div class="table-scroll"><table class="commands">
+      <thead><tr><th scope="col">라이다–TAG 거리</th><th scope="col">0°</th><th scope="col">+5°</th><th scope="col">+15°</th><th scope="col">+30°</th><th scope="col">+60°</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">20 cm 이하</th><td>0 / 0</td><td>0 / 0</td><td>0 / 0</td><td>0 / 0</td><td>0 / 0</td></tr>
+        <tr><th scope="row">30 cm</th><td>−37 / −37</td><td>−20 / −54</td><td>−8 / −59</td><td>−6 / −42</td><td>−6 / −42</td></tr>
+        <tr><th scope="row">40 cm</th><td>−87 / −87</td><td>−56 / −100</td><td>−20 / −100</td><td>−14 / −100</td><td>−14 / −99</td></tr>
+        <tr><th scope="row">45 cm</th><td>−100 / −100</td><td>−69 / −100</td><td>−23 / −100</td><td>−16 / −100</td><td>−16 / −100</td></tr>
+        <tr><th scope="row">1 m</th><td>−100 / −100</td><td>−86 / −100</td><td>−50 / −100</td><td>−16 / −100</td><td>−16 / −100</td></tr>
+        <tr><th scope="row">3 m</th><td>−100 / −100</td><td>−95 / −100</td><td>−78 / −100</td><td>−39 / −92</td><td>−27 / −100</td></tr>
+      </tbody>
+    </table></div>
+    <p>예를 들어 3 m에서 +15°는 <strong>−78 / −100</strong>, −15°는 <strong>−100 / −78</strong>입니다. 표는 최고 추종속도 1.0 m/s, 정지거리 20 cm, 감속시간 0.5초, A0–A1 간격 80 cm 등 소스 기본 설정의 후진 주행 계산값입니다. 20 cm 이하 행은 감속 완료 후 값입니다. 제자리 정렬, 장애물 정지, 기동 보조 중에는 명령이 표와 달라질 수 있습니다.</p>
+    <p>추종 카드의 <strong>L/R PWM</strong>은 P4가 보낸 CAN 명령의 비율입니다. 모터에 실제로 인가되는 PWM 듀티는 드라이버가 결정합니다. 카드의 <strong>RPM</strong>은 드라이버가 보고한 M1·M2 실제 회전수이며, 유효한 피드백이 없으면 <code>---</code>로 표시합니다.</p>
+  </section>
+
+  <section id="diagnostics">
+    <h2>5. HMI 상태 확인</h2>
+    <p>라이다 카드 오른쪽 상단에는 TAG 상태를 한 줄로 표시하고, 그 아래에 수신 신호 세기(RSSI)를 표시합니다. 정상 위치를 사용하면 <code>TAG OK</code>가 표시됩니다.</p>
+    <h3>위치 불명 — TAG POSITION AMBIGUOUS</h3>
+    <p>3앵커 거리로 계산한 TAG 방향 후보 가운데 <strong>서로 20° 넘게 떨어진 두 방향의 계산 오차가 비슷</strong>하거나, 설치 형상에서 <strong>A2가 A0–A1 기준선과 1 cm 미만으로 가까우면</strong> 방향을 확정할 수 없습니다. A0·A1·A2 거리 숫자가 모두 보이거나 <code>mask=0x07</code>이어도 발생할 수 있습니다. 이 경우 P4는 새 위치를 유효한 추종 위치로 채택하지 않습니다.</p>
+    <p><strong>확인 방법:</strong> 운반차를 정지시킨 뒤 TAG를 화면 아래쪽 중앙과 좌우로 옮겨 <code>TAG OK</code>로 바뀌는지 봅니다. 여러 위치에서 반복되면 저장된 세 앵커 간 거리와 TAG 상대높이를 실측값과 비교합니다. <code>UWB_RANGE</code> 로그에서 세 거리가 모두 유효한데 <code>residual</code>이 크거나 <code>REFLECTION_SUSPECTED</code>가 함께 나오면 차폐·반사와 설치 형상을 확인합니다. <a href="esp32p4_controller/main/uwb_geometry.h">위치 판정 코드</a></p>
+    <h3>통신 끊김 — TAG TIMEOUT</h3>
+    <p>P4가 <strong>마지막 TAG 패킷을 받은 뒤 센서설정 01 TAG 오류 정지대기 시간만큼</strong> 새 패킷을 받지 못하면 표시됩니다. 기본값은 <strong>300 ms</strong>이고 100~1000 ms로 조정할 수 있습니다. TAG가 패킷을 계속 보내지만 한 앵커의 거리만 빠지는 경우에는 해당 앵커 누락이나 위치 관련 상태가 표시될 수 있습니다.</p>
+    <p><strong>확인 방법:</strong> TAG 전원을 확인하고 장비 가까이에서 다시 시험합니다. P4 시리얼의 <code>ANCHORS</code> 수신 경과 시간이 계속 증가하면 TAG의 ESP-NOW 송신과 C6–P4 중계 상태를 확인합니다. UWB 추종 중 설정 시간에 도달하면 P4가 좌우 0 명령을 보냅니다. 실제 궤도 정지까지는 드라이버 감속 시간이 추가될 수 있습니다. <a href="esp32p4_controller/main/main.cpp">통신 타임아웃 및 정지 코드</a></p>
+    <h3>설정 필요 — ANCHOR SETUP REQUIRED</h3>
+    <p>세 앵커 데이터가 들어와도 P4가 <strong>저장된 설치값을 유효한 구성으로 읽지 못하면</strong> 위치 계산을 시작하지 않습니다. 설치값은 A0–A1, A0–A2, A1–A2의 고정 거리, A2의 지면 기준 높이, TAG 상대높이입니다. 화면의 A0·A1·A2 실시간 값은 TAG에서 각 앵커까지의 거리입니다.</p>
+    <p><strong>확인 방법:</strong> 센서설정 11~15번에 설치값을 넣고 <strong>SAVE</strong>를 누릅니다. 자동 측정의 <strong>APPLY / REVIEW</strong>는 세 거리의 편집값에 반영하는 단계이므로, 설정 화면에서도 저장해야 합니다. 저장 후에도 계속 표시되면 앵커 거리 세 값의 조합과 두 높이의 범위를 확인합니다. <a href="esp32p4_controller/main/ui/sweeper_ui.cpp">설치값 로드 및 저장 코드</a></p>
+    <ul>
+      <li>자동 측정이 실패하면 팝업의 앵커 쌍별 거리, 유효 횟수, 변동폭을 확인합니다.</li>
+      <li>시리얼에서 <code>POSE</code>는 위치 추정, <code>ANCHORS</code>는 앵커 거리와 유효 정보, <code>CTRL</code>은 주행 상태 확인에 사용합니다.</li>
+    </ul>
+  </section>
+
+  <section id="service">
+    <h2>6. 빌드·플래시 및 시리얼 모니터</h2>
+    <p>워크스페이스 루트에서 장치별 빌드 또는 플래시를 실행합니다. 플래시 메뉴에서 실제 연결 포트를 선택합니다. 기록 전에 포트를 사용 중인 시리얼 모니터를 닫고 운반차를 정지시킵니다.</p>
+    <pre><code>./tools/firmware.ps1 -Device P4 -Action Build
+./tools/firmware.ps1 -Device P4 -Action Flash</code></pre>
+    <p>앵커와 TAG는 같은 스크립트에서 <code>-Device Anchor</code>, <code>-Device Tag</code>를 사용합니다. P4 모니터는 115200 baud로 연결합니다. 개발 환경의 P4 연결 예는 COM22이며, 포트 번호는 PC에 따라 달라집니다.</p>
+    <p><a href="esp32p4_controller/tools/uwb_monitor.html">UWB 시리얼 모니터</a>에서 실제 측정값을 확인할 수 있습니다. <a href="uwb_follow_simulator.html">추종 시뮬레이터</a>는 자체 시뮬레이션으로 동작합니다.</p>
+  </section>
+</article>
+<article class="doc-part" id="user-manual" aria-label="HMI 사용자설명서">
+<h2 class="part-title">Tracked_Follower_hmi</h2>
+  <p class="archive-note">현재 소스 기준 HMI 화면과 조작 절차입니다. 그림의 위치와 수치는 설명용 예시입니다.</p>
+  <p class="lead">ESP32-P4 1024×600 터치 화면 사용자 설명서</p>
+
+  <div class="notice danger"><strong>안전 주의:</strong> 수동 운전 버튼은 누르고 있는 동안 차량 구동 명령을 전송합니다. 차량 주변을 확인하고 비상 정지 수단을 준비한 상태에서 조작하십시오.</div>
+
+  <h2 id="user-manual-1">1. 메인 화면 구성</h2>
+  <p>메인 화면과 센서·제어 설정은 밝은 배경과 짙은 글씨를 사용합니다. 설정 화면은 진한 격자선으로 항목명과 값 칸을 나누고, 선택한 행은 더 진한 파란색 배경과 남색 테두리로 강조합니다. 취소·저장·공장초기화와 하단 버튼은 기능별로 짙은색을 달리하고 흰 글씨를 사용합니다. 추종 카드는 추종 활성 시 녹색, 비활성 시 밝은 빨간색으로 표시합니다.</p>
+  <p>상·하·전진·후진·좌회전·우회전 버튼은 활성 상태에서 선명한 황금색 바탕과 굵은 검정 테두리로 강조합니다. 글씨와 아이콘은 어두운 색을 유지하며 해제 시 원래의 밝은 바탕으로 돌아옵니다.</p>
+  <div class="screen" aria-label="메인 화면 배치도">
+    <div><strong>BATTERY</strong><hr>추종대기 / 추종중<br>브레이크·거리·조향·좌우 PWM·RPM</div>
+    <div><strong>UWB / LiDAR 추종 화면</strong><br>차량 사진 배경<br><span class="tag">이동 TAG와 점선</span> · <span class="lidar">라이다 측정점</span><br>차량 및 앵커 표시</div>
+    <div><strong>설정</strong><hr>상 (누르는 동안)<hr>하 (누르는 동안)</div>
+    <div class="manual"><span class="blue">전진</span><span class="blue">후진</span><span class="purple">좌회전</span><span class="purple">우회전</span></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h3>상태 영역</h3><p>배터리 전압과 전압 기반 추정 잔량을 별도 카드에 표시합니다. 추종 카드의 BRAKE는 CAN으로 수신한 드라이버 명령 상태이며 실제 기계식 브레이크 피드백은 아닙니다.</p></div>
+    <div class="card"><h3>추종 영역</h3><p>왼쪽에 A1, 오른쪽에 A0 거리, 왼쪽 상단에 A2 원시 거리를 표시합니다. TAG 마커와 UWB 각도는 라이다 중심 기준입니다. 카드 안의 UWB 거리 줄은 A2 기준 추정 거리이고, 별도 추종 카드의 UWB 추종 거리는 라이다 중심 기준입니다.</p></div>
+    <div class="card"><h3>추종 카드</h3><p>추종대기 / 추종중, 브레이크 상태, 중앙 아이콘, 거리·조향, 좌우 PWM 백분율 및 CAN으로 수신한 좌우 모터 RPM을 한 카드에 표시합니다. 추종 중 중앙 정지 아이콘은 BRAKE RELEASED일 때 검정색, BRAKE APPLIED일 때 적색입니다.</p></div>
+  </div>
+
+  <h2 id="user-manual-2">2. 기본 조작</h2>
+  <table><thead><tr><th>버튼</th><th>동작</th><th>주의 사항</th></tr></thead><tbody>
+    <tr><td>추종대기</td><td>누르면 선택한 추종 방식으로 자동 추종을 활성화합니다.</td><td>활성화되면 녹색의 추종중 표시로 바뀝니다. 해당 방식에서 사용할 유효 위치가 없으면 주행 명령을 내지 않습니다.</td></tr>
+    <tr><td>추종중</td><td>누르면 자동 추종을 종료하고 모터를 정지합니다.</td><td>추종 활성 상태에서는 녹색 바탕에 정지 아이콘과 이 문구를 표시합니다. 추종을 종료하면 빨간색의 추종대기 표시로 돌아옵니다. 카드 색상과 문구는 실제 모터 회전 여부가 아닌 추종 활성 상태를 나타냅니다.</td></tr>
+    <tr><td>전진/후진/좌회전/우회전</td><td>누르고 있는 동안 수동 운전합니다.</td><td>손을 떼거나 터치가 이탈하면 정지합니다.</td></tr>
+    <tr><td>상 / 하</td><td>누르고 있는 동안에만 해당 출력을 켭니다. 손을 떼거나 버튼 밖으로 이동하면 OFF입니다.</td><td>두 버튼을 동시에 누르면 둘 다 OFF입니다. 비상정지·OTA 모드에서는 OFF이며, 비상정지 해제 후에는 손을 떼고 다시 눌러야 합니다.</td></tr>
+    <tr><td>설정</td><td>차량과 추종 관련 설정을 엽니다.</td><td>저장을 눌러야 NVS에 반영됩니다.</td></tr>
+  </tbody></table>
+  <p>상/하는 CAN <code>0x701</code>의 <code>data[6]</code>(실제 일곱 번째 바이트)으로 주기 송신합니다. 상은 <code>bit3 = 0x08</code>, 하는 <code>bit4 = 0x10</code>, 둘 다 OFF는 <code>0x00</code>이며 두 비트가 동시에 켜지는 상태는 없습니다. 주행 속도 바이트는 변경하지 않습니다. 상/하 버튼의 황금색 표시는 CAN 송신 큐에 넣은 명령이며 실제 상/하 장치의 작동 피드백은 아닙니다. 터치 갱신이 200ms 넘게 없으면 OFF 요청으로 처리합니다.</p>
+
+  <h2 id="user-manual-3">3. 추종 및 센서 표시</h2>
+  <p>A0와 A1은 UWB 거리 파이프라인에서 처리한 거리이고, A2 레이블은 유효 비트가 있고 수신 후 300 ms 이내인 양수 원시 거리를 표시합니다. A2 값이 유효하지 않으면 <code>A2: -- cm</code>로 표시합니다.</p>
+  <p>LiDAR 영역을 길게 누르면 센서 설정 화면이 열립니다. UWB 거리 오차, TAG 움직임 민감도, 라이다 경보·정지거리, 감지각도·감지범위, 최소신뢰도, 유지시간 등을 조정할 수 있습니다.</p>
+  <p>하단 <strong>앵커거리측정</strong> 버튼은 Wi-Fi Settings 왼쪽에 있습니다. <kbd>MEASURE ALL</kbd>로 측정을 요청하고 <kbd>APPLY / REVIEW</kbd>로 11~13번 거리 항목에 반영합니다. 14번 A2 높이와 15번 TAG 상대높이는 직접 입력합니다. 편집한 거리와 높이는 센서 설정에서 저장해야 NVS에 기록됩니다.</p>
+  <p>제어설정과 센서설정의 <strong>공장초기화</strong> 버튼은 현재 열린 설정 그룹의 기본값을 편집 화면에 불러오기만 합니다. <strong>저장</strong>을 눌러야 NVS에 기록되며, <strong>취소</strong>를 누르면 기존 저장값으로 돌아갑니다.</p>
+  <div class="notice"><strong>표시 기준:</strong> 라이다 그림은 차량 기준으로 고정됩니다. L/R PWM은 P4가 CAN으로 보낸 좌우 명령 비율이고, RPM은 모터 드라이버가 보고한 실제 회전수입니다.</div>
+  <ul>
+    <li><strong>T와 점선:</strong> 유효한 UWB TAG 위치를 라이다 중심 좌표로 변환해 표시하고, 중심에서 TAG 마커까지 점선을 그립니다.</li>
+    <li><strong>A0 / A1:</strong> 차량 좌우 UWB 센서에서 측정한 거리입니다.</li>
+    <li><strong>거리 기준 원:</strong> 흐린 녹색은 3 m, 보라색은 5 m입니다. 라이다 중심에서 카드 위쪽은 약 4 m, 아래쪽은 약 6 m이며 카드 밖으로 나가는 원호는 잘립니다. 최대감지거리 설정을 바꿔도 원의 축척은 유지됩니다.</li>
+    <li><strong>거리 점:</strong> 36개 방향의 측정값입니다. 차량과 겹쳐도 앞쪽에 표시됩니다.</li>
+    <li><strong>차량 배경:</strong> 흰색 카드 위에 차량 사진을 배치하고 라이다 중심과 설치값으로 계산한 앵커 위치를 겹쳐 표시합니다.</li>
+  </ul>
+
+  <h2 id="user-manual-4">4. 센서 설정 쉽게 이해하기</h2>
+  <p>라이다 카드에서 <strong>화면 아래쪽이 0°</strong>이고, 왼쪽이 <strong>+90°</strong>, 오른쪽이 <strong>−90°</strong>입니다. 감지각도는 화면에 표시할 센서 영역의 중심 방향이고, 감지범위는 그 영역의 전체 폭입니다.</p>
+
+  <div class="diagram" role="img" aria-label="라이다 감지각도와 감지범위 설명 그림">
+    <svg class="lidar-ui" viewBox="0 0 506 442" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <clipPath id="lidar-card-clip"><rect width="506" height="442" rx="8"/></clipPath>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#475569"/></marker>
+      </defs>
+      <g clip-path="url(#lidar-card-clip)">
+        <rect width="506" height="442" fill="#fff"/>
+        <image href="esp32p4_controller/main/ui/tracked_lidar_bg_doc.png" x="106" y="38" width="300" height="278"/>
+        <circle cx="256" cy="177" r="221" fill="none" stroke="#6b21a8" stroke-opacity=".4" stroke-width="2"/>
+        <circle cx="256" cy="177" r="132" fill="none" stroke="#166534" stroke-opacity=".4" stroke-width="2"/>
+        <path d="M65 288 L256 177 L447 288" fill="none" stroke="#1e40af" stroke-opacity=".4" stroke-width="2"/>
+        <path d="M256 177 L221 273" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="6 5"/>
+        <g fill="#ffd700" stroke="#111827"><circle cx="238" cy="177" r="4"/><circle cx="274" cy="177" r="4"/><circle cx="256" cy="136" r="4"/></g>
+        <circle cx="256" cy="177" r="7" fill="#e3b341" stroke="#fff2a8" stroke-width="2"/>
+        <circle cx="221" cy="273" r="12" fill="#dbeafe" stroke="#1e40af"/>
+        <g fill="#1e40af"><circle cx="180" cy="281" r="3"/><circle cx="274" cy="295" r="3"/><circle cx="338" cy="276" r="3"/></g>
+        <g fill="#111827" font-size="12" text-anchor="middle"><text x="238" y="164">A1</text><text x="274" y="164">A0</text><text x="256" y="123">A2</text><text x="221" y="277">T</text></g>
+        <g fill="#111827" font-size="18">
+          <text x="8" y="27">A2: 319 cm</text>
+          <text x="8" y="231">A1: 221 cm</text>
+          <text x="501" y="231" text-anchor="end">A0: 248 cm</text>
+          <text x="500" y="28" text-anchor="end">TAG OK</text>
+          <text x="500" y="49" text-anchor="end">−55 dBm</text>
+          <text x="451" y="111" fill="#6b21a8">5 m</text>
+          <text x="347" y="90" fill="#166534">3 m</text>
+        </g>
+        <g fill="#475569" font-size="13" text-anchor="middle">
+          <text x="68" y="308">왼쪽 +60°</text><text x="444" y="308">오른쪽 −60°</text>
+          <text x="256" y="354">아래쪽 0°</text>
+        </g>
+        <g fill="#111827" font-size="11">
+          <text x="267" y="381">PERSON  -- cm  -- deg</text>
+          <text x="267" y="401">UWB  319 cm  +20 deg</text>
+          <text x="267" y="421" fill="#854d0e">BRIDGE  -- cm  -- deg</text>
+        </g>
+      </g>
+      <rect x=".5" y=".5" width="505" height="441" rx="8" fill="none" stroke="#64748b"/>
+    </svg>
+    <p class="caption">현재 UI의 506 × 442 카드와 중심 (256, 177)을 재현했습니다. 예시는 감지각도 0°, 감지범위 120°입니다. 각도 표시는 설명을 위해 덧붙였습니다. 화면 부채꼴은 센서 설정을, 추종 허용 범위는 별도의 고정 ±60° 기준을 따릅니다.</p>
+  </div>
+
+  <table><thead><tr><th>설정 항목</th><th>쉽게 말하면</th><th>값을 바꾸면</th><th>기본값</th></tr></thead><tbody>
+    <tr><td class="term">01 TAG 오류 정지대기</td><td>TAG UWB 추종 중 일시적인 통신·위치 오류를 기다리는 시간입니다.</td><td>100~1000 ms를 100 ms 단위로 설정합니다. 마지막 패킷 또는 마지막 유효 위치의 측정 시각부터 계산하며, 만료되면 모터 명령을 0으로 보냅니다. 장애물·비상정지에는 이 대기 시간을 적용하지 않습니다.</td><td>300 ms</td></tr>
+    <tr><td class="term">02 UWB 거리 오차</td><td>정지해 있어도 UWB 거리가 어느 정도 흔들릴 수 있다고 볼지 정합니다.</td><td><strong>올리면</strong> 새 거리값을 덜 반영해 순간적인 튐을 줄입니다. <strong>내리면</strong> 실제 거리 변화에 빨리 반응하지만 정지 중에도 추정값이 흔들릴 수 있습니다.</td><td>10 cm</td></tr>
+    <tr><td class="term">03 TAG 움직임 민감도</td><td>TAG가 갑자기 출발하거나 멈출 때 거리 추정이 얼마나 빨리 따라갈지 정합니다.</td><td><strong>올리면</strong> 급출발·급정지를 빨리 따라가지만 추정값이 더 흔들릴 수 있습니다. <strong>내리면</strong> 일정한 움직임에서는 부드러워지고 급변에는 늦게 반응합니다.</td><td>150 cm/s²</td></tr>
+    <tr><td class="term">04 라이다 경보거리</td><td>라이다 점 색상 판정에 쓰는 거리값입니다.</td><td>두 거리값 중 큰 값이 화면의 경보 경계입니다.</td><td>50 cm</td></tr>
+    <tr><td class="term">05 라이다 정지거리</td><td>추종 중 라이다 근접 정지 판정에 쓰는 설정입니다.</td><td>화면 점의 색상 판정과 주행의 정지 판정은 별도로 계산합니다.</td><td>100 cm</td></tr>
+    <tr><td class="term">라이다 감지각도</td><td>화면 감지 영역의 중앙 방향입니다.</td><td>0°는 화면 아래, +값은 왼쪽, −값은 오른쪽입니다.</td><td>0°</td></tr>
+    <tr><td class="term">라이다 감지범위</td><td>검사할 부채꼴의 <strong>전체 폭</strong>입니다.</td><td>120°이면 중심에서 좌우 60°씩, 360°이면 전 방향을 검사합니다.</td><td>120°</td></tr>
+    <tr><td class="term">라이다 최소신뢰도</td><td>측정값을 믿고 사용할 최소 품질 점수입니다.</td><td>0~255 중 설정값보다 낮은 점은 노이즈로 보고 숨기며 장애물 판정에서도 제외합니다.</td><td>20</td></tr>
+    <tr><td class="term">라이다 유지시간</td><td>마지막 측정값을 유효하다고 인정하는 시간입니다.</td><td>시간이 지나도록 새 측정이 없으면 오래된 점을 제거합니다. 길면 표시가 안정적이지만 사라진 장애물이 늦게 없어질 수 있습니다.</td><td>500ms</td></tr>
+    <tr><td class="term">라이다 최대감지거리</td><td>최근접 장애물과 대상 탐색의 최대 거리이며, 화면에서는 점의 표시 거리를 제한합니다.</td><td>감지 영역 안에서 이 거리보다 먼 점은 화면에서 최대 거리 위치에 표시합니다. 점과 3 m·5 m 원의 축척은 동일하게 유지합니다.</td><td>300 cm</td></tr>
+    <tr><td class="term">11–15 앵커 설치값</td><td>세 앵커 간 거리, A2 높이, TAG 상대높이입니다.</td><td>저장된 설치값으로 앵커 배치와 TAG 위치를 계산합니다.</td><td>80 / 100 / 100 / 50 / 0 cm</td></tr>
+  </tbody></table>
+
+  <div class="notice"><strong>점 색상과 주행 정지:</strong> 기본 거리 설정에서 화면은 50 cm 이하를 빨간색, 50 cm 초과~100 cm 이하를 황갈색, 그보다 먼 점을 파란색으로 표시합니다. 후진 추종의 장애물 차단 거리는 라이다 정지거리와 추종 정지거리 중 큰 값을 사용합니다. 기본값으로는 화면 아래쪽 0° 중심의 감지 방향에서 100 cm 이내 장애물이 차단 조건이 될 수 있습니다.</div>
+
+  <div class="diagram" role="img" aria-label="라이다 거리와 신뢰도 및 유지시간 판정 순서 그림">
+    <svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg">
+      <g font-size="19" text-anchor="middle">
+        <rect x="25" y="75" width="155" height="85" rx="12" fill="#e0f2fe" stroke="#2474a7" stroke-width="2"/><text x="102" y="108" fill="#182432">LiDAR 측정점</text><text x="102" y="137" fill="#125581">거리 + 신뢰도</text>
+        <path d="M180 117 H245" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+        <rect x="250" y="75" width="170" height="85" rx="12" fill="#f1eafe" stroke="#7c3aed" stroke-width="2"/><text x="335" y="108" fill="#182432">최소신뢰도</text><text x="335" y="137" fill="#5b21b6">이상인가?</text>
+        <path d="M420 117 H485" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+        <rect x="490" y="75" width="170" height="85" rx="12" fill="#e8f7ec" stroke="#27834b" stroke-width="2"/><text x="575" y="108" fill="#182432">유지시간</text><text x="575" y="137" fill="#166534">이내인가?</text>
+        <path d="M660 117 H725" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+        <rect x="730" y="75" width="145" height="85" rx="12" fill="#e5effe" stroke="#426b9b" stroke-width="2"/><text x="802" y="108" fill="#182432">화면 표시</text><text x="802" y="137" fill="#1e40af">장애물 판정</text>
+        <text x="335" y="190" fill="#991b1b">미달이면 버림</text><text x="575" y="190" fill="#991b1b">오래되면 버림</text>
+      </g>
+    </svg>
+    <p class="caption">신뢰도가 충분하고 최신인 측정점만 화면과 정지 판정에 사용됩니다.</p>
+  </div>
+
+  <h3>상황별 조정 예시</h3>
+  <div class="notice">
+    <p><strong>TAG는 가만있는데 거리 숫자가 튀는 경우:</strong> 예를 들어 TAG를 2 m에 고정했는데 순간적으로 2.3 m가 표시된다면, <strong>02 UWB 거리 오차</strong>를 조금 높여 비교합니다.</p>
+    <p><strong>TAG가 실제로 움직이거나 멈춘 뒤에도 숫자가 늦게 따라오는 경우:</strong> <strong>03 TAG 움직임 민감도</strong>를 조금 높여 비교합니다. 값을 바꿀 때는 한 항목씩 바꾸고 같은 동작으로 확인합니다.</p>
+    <p>두 값은 거리 추정에 쓰이는 칼만 필터의 표준편차입니다. 02는 이상값을 버리는 거리 기준이 아니며, 03은 모터 가속도 제한이 아닙니다. 3앵커 추종의 방위각은 별도 필터로 계산합니다.</p>
+  </div>
+  <ul>
+    <li><strong>벽 옆을 지나갈 때 자주 멈춤:</strong> 감지범위를 조금 줄이거나 감지각도를 진행 방향 쪽으로 조정합니다.</li>
+    <li><strong>작은 먼지나 반사 때문에 점이 많이 튐:</strong> 최소신뢰도를 5씩 올려 보되 실제 장애물까지 사라지지 않는지 확인합니다.</li>
+    <li><strong>장애물이 사라졌는데 점이 오래 남음:</strong> 유지시간을 줄입니다.</li>
+  </ul>
+  <div class="notice danger"><strong>설정 후 안전 시험:</strong> 차량을 지면에서 띄우거나 저속 시험 공간에 두고 경보·정지가 예상 거리에서 동작하는지 반드시 확인하십시오. 최소신뢰도를 지나치게 높이거나 감지범위를 너무 좁히면 실제 장애물을 놓칠 수 있습니다.</div>
+
+  <h2 id="user-manual-5">5. 일반 설정 메뉴</h2>
+  <p>제어 설정에서 <strong>변경할 행을 직접 터치</strong>한 다음 하단 <kbd>−</kbd>/<kbd>+</kbd> 버튼으로 값을 바꿉니다. <kbd>저장</kbd>을 누르면 NVS에 기록되고, <kbd>취소</kbd>를 누르면 편집값을 버립니다. 표의 기본값은 코드 기본값이며 장비에 저장된 값과 다를 수 있습니다.</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">번호</th><th scope="col">항목</th><th scope="col">기본값</th><th scope="col">소스 기준 동작</th></tr></thead>
+    <tbody>
+      <tr><td>01</td><td>정지거리</td><td>20 cm</td><td>라이다 중심에서 추종 대상까지의 거리가 이 값 이내이면 좌우 명령을 0으로 낮춥니다. 값을 키우면 TAG에서 더 멀리 떨어져 멈춥니다. 감속은 이 거리보다 앞에서 시작합니다.</td></tr>
+      <tr><td>02</td><td>최대 추정거리</td><td>20 m</td><td>추종 대상까지의 거리가 이 값을 넘으면 추종 명령을 0으로 만듭니다. 추종에 사용할 위치의 거리 한계이며, UWB 수신 범위나 라이다 최대감지거리 설정과는 별개입니다.</td></tr>
+      <tr><td>03</td><td>최대 추종속도</td><td>1.0 m/s</td><td>직선 추종의 기본 최고속도와 후진 이동 명령의 상한을 정합니다. 현재 환산에서 1.0 m/s는 2500 rpm, CAN 명령 100%에 해당합니다. 수동 방향 명령의 기준 속도도 이 설정에서 가져옵니다.</td></tr>
+      <tr><td>04</td><td>근접속도</td><td>0.3 m/s</td><td>정지거리로 접근할 때 감속 곡선의 저속 구간에 영향을 줍니다. 값을 높이면 같은 근접 거리에서 접근 명령이 커질 수 있습니다. 이 값으로 계속 주행하는 방식은 아니며 정지거리에서는 0으로 수렴합니다.</td></tr>
+      <tr><td>05</td><td>추종감속시간</td><td>0.5초</td><td>추종 감속 곡선과 추종용 CAN 감속 시간을 정합니다. 기본 설정에서는 0.5 × 1.0 m/s × 0.5초 = 25 cm이므로 정지거리 20 cm에 더해 약 45 cm부터 접근 속도가 낮아집니다. 시간을 늘리면 감속이 더 먼 지점에서 시작됩니다.</td></tr>
+      <tr><td>06</td><td>추종가속시간</td><td>0.5초</td><td>추종 중 CAN으로 전달하는 모터 드라이버의 가속 시간입니다. 값을 키우면 정지 상태에서 목표 명령까지 올라가는 데 더 긴 가속 시간이 지정됩니다.</td></tr>
+      <tr><td>07</td><td>추종회전게인</td><td>2.0</td><td>추종 중 같은 각도 오차에서 좌우 명령 차이를 얼마나 크게 만들지 정합니다. 값을 높이면 조향이 강해집니다. 차이는 각도·거리·최대 속도 제한을 함께 적용받습니다.</td></tr>
+      <tr><td>08</td><td>추종회전 PWM출력</td><td>100%</td><td>이동 추종에서는 좌우 차이를 만드는 조향 성분을 조절하고, 제자리 정렬에서는 모터별 출력 상한을 정합니다. 값을 내리면 추종 중 방향 수정과 제자리 회전이 모두 약해집니다.</td></tr>
+      <tr><td>09</td><td>충전경보</td><td>21.0 V</td><td>유효한 CAN 배터리 전압이 설정값과 같거나 낮으면 메인 화면의 배터리 카드가 밝은 적색 배경과 적색 테두리로 표시됩니다. 전압이 설정값을 넘거나 CAN 수신이 유효하지 않으면 흰색 배경으로 돌아옵니다. 배터리 잔량 계산 기준은 그대로입니다.</td></tr>
+      <tr><td>10</td><td>회전기동보조시간</td><td>300 ms</td><td>추종 중 정지 상태에서 제자리 회전을 시작할 때 기동 보조가 허용되는 최대 시간입니다. 조건이 맞을 때만 적용되며 모터 전류·RPM 피드백이나 명령 변화로 더 일찍 종료될 수 있습니다.</td></tr>
+      <tr><td>11</td><td>주행중 회전감속</td><td>+50%</td><td>수동 전진 또는 후진에 좌·우 회전 입력을 함께 넣을 때, 감속하는 쪽의 명령을 바깥쪽 대비 몇 %로 줄일지 정합니다. +50%는 절반, 0%는 정지, 음수는 반대 방향입니다. 자동 추종의 안쪽 모터 조정은 12번입니다.</td></tr>
+      <tr><td>12</td><td>추종조향 안쪽PWM</td><td>+100%</td><td>자동 추종으로 이동하면서 회전할 때, 이미 계산한 안쪽 모터 명령에 추가로 적용하는 비율입니다. +100%는 계산값을 유지하고 +50%는 그 절반, 0%는 해당 모터를 정지시킵니다. 현재 후진 추종에서는 안쪽 모터가 전진으로 바뀌는 명령을 0으로 제한합니다.</td></tr>
+      <tr><td>13</td><td>추종 방식</td><td>UWB</td><td><strong>LIDAR</strong>는 라이다가 검출한 PERSON 위치, <strong>UWB</strong>는 TAG 위치를 사용합니다. <strong>BRIDGE</strong>는 정상 UWB를 우선 사용하고, 기존 UWB TAG와 연관된 라이다 대상이 유효할 때만 제한적으로 이어서 추종합니다.</td></tr>
+      <tr><td>14</td><td>주행 가속시간</td><td>0.5초</td><td>수동 주행용 가속 시간입니다. 추종 가속시간과 별도로 CAN에 전달됩니다.</td></tr>
+      <tr><td>15</td><td>주행 감속시간</td><td>0.5초</td><td>수동 주행용 감속 시간입니다. 정지 명령은 직전 주행 모드의 감속 설정을 유지합니다.</td></tr>
+      <tr><td>16</td><td>조향시작각도</td><td>AUTO (0°)</td><td>입력한 각도는 라이다 중심에서 대상까지 2 m 이하일 때 사용합니다. 2 m를 초과하면 기존 거리별 비율을 2 m 기준으로 적용해 시작각을 늘리며, 최대 30°로 제한합니다. 해제각은 계산된 시작각의 절반입니다. 예를 들어 6°로 설정하면 시작/해제는 2 m 이하에서 6°/3°, 3 m에서 8°/4°, 5 m에서 12°/6°입니다. 0°는 기존 거리별 자동 기준(2°~10°)을 사용합니다. UWB·LIDAR·BRIDGE의 이동 조향에 공통 적용됩니다.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>07 추종회전게인 — 후진하면서 좌우 모터 차이를 만드는 배율</h3>
+  <p>회전 게인은 <strong>이동 중 추종 조향</strong>에서 각도 오차에 대한 반응의 크기를 정합니다. 값이 커지면 같은 위치의 TAG를 따라갈 때 좌우 모터 명령 차이가 커집니다. 같은 각도라면 TAG가 가까울수록 보정이 강해지고, 정중앙 0°에서는 게인을 높여도 보정값은 0입니다.</p>
+  <p>코드에서 조향 보정의 크기는 대략 <code>기본 후진 명령 크기 × (A0–A1 간격 ÷ TAG 수평 거리) × |sin(각도 오차)| × 회전 게인</code>으로 계산합니다. 작은 각도에는 조향을 사용하지 않는 구간이 있고, 조향 계산에 쓰는 각도는 ±45°로 제한됩니다. 실제 좌우 명령에는 08번 회전 PWM 출력, 12번 안쪽 PWM, 최고속도 제한이 추가로 적용됩니다. 제자리 정렬의 출력은 별도의 계산 경로를 사용합니다.</p>
+  <p>예를 들어 TAG가 3 m 거리에서 왼쪽 +5°에 있고, A0–A1 간격이 80 cm이며 나머지 설정이 기본값일 때의 후진 명령은 아래와 같습니다.</p>
+  <table><thead><tr><th scope="col">추종회전게인</th><th scope="col">M1(L)</th><th scope="col">M2(R)</th></tr></thead><tbody>
+    <tr><td>1.0</td><td>−98%</td><td>−100%</td></tr>
+    <tr><td>2.0 (기본)</td><td>−95%</td><td>−100%</td></tr>
+    <tr><td>3.0</td><td>−93%</td><td>−100%</td></tr>
+  </tbody></table>
+  <p>이 예에서는 M2가 이미 최고속도 명령에 도달했으므로, 게인을 높일수록 M1의 후진 명령만 작아져 좌우 차이가 커집니다.</p>
+  <ul>
+    <li><strong>TAG가 옆으로 움직여도 차량 뒤쪽이 늦게 따라가는 경우:</strong> 07번 회전 게인을 조금 높이면 이동 중 같은 각도 오차에서 좌우 명령 차이가 커집니다.</li>
+    <li><strong>TAG가 거의 같은 방향에 있는데 차량이 좌우로 번갈아 꺾이는 경우:</strong> 먼저 TAG 각도 표시가 흔들리는지 확인합니다. 각도는 안정적인데 조향이 과하면 07번 회전 게인을 조금 낮춰 비교합니다.</li>
+    <li><strong>07번과 08번의 차이:</strong> 07번은 이동 추종에서 각도에 따른 보정량을 계산하는 배율입니다. 08번은 계산된 조향 성분의 크기를 조정하고 제자리 정렬 출력도 제한합니다. 12번은 좌우 명령을 계산한 뒤 안쪽 모터에만 적용합니다.</li>
+  </ul>
+  <p>설정 효과를 비교할 때는 같은 거리·각도에서 한 항목씩 바꾸고, 추종 카드의 M1/M2 명령과 RPM을 함께 확인합니다. 각도가 조향 시작 기준보다 작거나 최종 명령이 출력 상한에 걸리면 게인을 바꿔도 명령이 바로 달라지지 않을 수 있습니다.</p>
+
+  <h3>10 회전기동보조시간 — CAN 명령 예</h3>
+  <p><strong>300 ms는 P4 내부에서 기동 보조를 유지하는 최대 시간</strong>입니다. CAN으로 시간을 지정하는 별도 프레임을 보내지 않습니다. 보조가 동작하는 동안 P4는 표준 CAN <code>0x701</code>(DLC 8)의 좌우 모터 명령을 보정해 정상 주기인 약 100 ms마다 송신합니다. 제자리 회전 보조도 08번 회전 PWM 출력의 제한을 받습니다.</p>
+  <p>다음은 회전 PWM 출력 100%, 가속·감속 각 0.5초, 리프트·비상정지 OFF에서 좌우에 반대 방향의 최대 명령을 보내는 예입니다.</p>
+  <table><thead><tr><th scope="col">CAN 0x701 데이터 (16진수)</th><th scope="col">M1(L)</th><th scope="col">M2(R)</th></tr></thead><tbody>
+    <tr><td><code>FC 18 05 85 03 E8 00 00</code></td><td>−1000 (−100%)</td><td>+1000 (+100%)</td></tr>
+    <tr><td><code>03 E8 05 85 FC 18 00 00</code></td><td>+1000 (+100%)</td><td>−1000 (−100%)</td></tr>
+  </tbody></table>
+  <p><code>data[0..1]</code>은 M1, <code>data[4..5]</code>는 M2의 부호 있는 16비트 명령이며 상위 바이트부터 전송합니다. <code>data[2]</code>의 <code>05</code>와 <code>data[3]</code>의 <code>85</code>는 각각 가속 0.5초와 감속 0.5초를 지정합니다. 기동 보조가 끝나도 정렬이 필요하면 일반 회전 명령을 계속 보냅니다. 일반 명령이 이미 같은 출력이면 종료 시점에 CAN 바이트가 바뀌지 않을 수도 있습니다.</p>
+
+  <h3>11 주행중 회전감속 — 수동 주행과 회전 버튼을 함께 누를 때</h3>
+  <p>리모컨 또는 HMI에서 전진·후진 중 하나와 좌·우회전 중 하나를 <strong>동시에 누르는 동안</strong> 적용합니다.</p>
+  <table><thead><tr><th scope="col">버튼 입력</th><th scope="col">좌우 모터 동작</th></tr></thead><tbody>
+    <tr><td>전진 또는 후진만</td><td>좌우에 같은 주행 명령을 보냅니다.</td></tr>
+    <tr><td>좌회전 또는 우회전만</td><td>좌우에 반대 방향 명령을 보내 제자리에서 회전합니다.</td></tr>
+    <tr><td>전진·후진 중 하나 + 좌·우회전 중 하나</td><td>11번 설정 비율을 적용해 한쪽 모터 명령을 조정합니다.</td></tr>
+  </tbody></table>
+  <p>예를 들어 기본 전진 명령이 +80%이고 11번 설정이 +50%일 때 <strong>전진 + 좌회전</strong>을 누르면 M1(L)은 +40%, M2(R)은 +80%입니다. 전진을 누른 채 회전 버튼만 떼면 두 모터 모두 +80% 명령으로 돌아옵니다. 자동 추종의 안쪽 모터 조정은 12번을 사용합니다. 표시 값은 CAN 명령 비율입니다. <a href="esp32p4_controller/main/remote_drive.h">수동 방향 조합 코드</a></p>
+
+  <p>관련 소스는 <a href="esp32p4_controller/main/ui/sweeper_ui.cpp">설정 항목과 기본값</a>, <a href="esp32p4_controller/main/main.cpp">추종 및 수동 명령 계산</a>, <a href="esp32p4_controller/main/follow_startup.h">추종 기동 보조</a>, <a href="esp32p4_controller/main/can/sweeper_can.cpp">CAN 프레임 구성</a>, <a href="esp32p4_controller/main/can/drive_timing.h">CAN 가감속 시간 변환</a>을 참고하세요.</p>
+
+  <h2 id="user-manual-6">6. P4 Wi-Fi OTA 업데이트</h2>
+  <div class="notice danger"><strong>최초 준비:</strong> 장비에 OTA 기능과 OTA 슬롯이 있는 파티션 테이블이 이미 설치되어 있어야 합니다. OTA 슬롯이 없는 장비는 P4 펌웨어·부트로더·파티션 테이블을 USB로 먼저 기록합니다. 기존 설정을 보존하려면 전체 플래시를 지우지 마세요.</div>
+  <h3>일반 운전 화면에서 업데이트</h3>
+  <ol>
+    <li>운반차를 정지시키고 추종을 끕니다. 메인 화면의 <strong>라이다 영역을 길게 눌러 센서설정</strong>을 연 뒤, 하단의 <strong>Wi-Fi Settings</strong>를 누릅니다. 여기서 여는 것은 Wi-Fi 설정 화면입니다. <strong>BACK</strong>을 누르면 센서설정으로 돌아갑니다.</li>
+    <li>SSID와 비밀번호를 입력하고 <strong>SAVE WI-FI</strong>를 누릅니다. 설정을 먼저 NVS에 저장한 다음 연결을 요청합니다. 즉시 연결할 수 없으면 재시작 후 저장된 설정으로 연결을 시도합니다. 일반 운전 중에는 TAG 통신을 유지해야 하므로 <strong>2.4 GHz 채널 1</strong> 공유기만 연결을 유지합니다.</li>
+    <li>연결에 성공하면 P4가 HTTP 업로드 서버를 시작합니다. 같은 네트워크의 Windows PC에서 <a href="tools/HmiOtaUpdater.exe">HmiOtaUpdater.exe</a>를 실행하고 <strong>HMI 검색 → 장치 선택 → 파일 선택 → 펌웨어 업데이트</strong>를 진행합니다. 대안으로 HMI의 IP 주소를 브라우저에 열어 <strong>업로드 및 업데이트</strong>를 누를 수 있습니다. 두 방식 모두 <code>esp32p4_controller.bin</code> 앱 파일을 사용합니다.</li>
+    <li>업로드 요청을 받은 P4는 추종·수동 운전을 차단하고 CAN 정지 명령을 보냅니다. <strong>최신 CAN 피드백에서 양쪽 모터 0 RPM이 0.5초 이상 유지</strong>되어야 기록을 진행합니다. 요청 후 <strong>5초 이내</strong>에 정지를 확인하지 못하면 업로드를 거부합니다.</li>
+    <li>P4는 이미지의 칩과 프로젝트를 검사하고 다음 OTA 슬롯에 기록합니다. 이미지 검증이 끝나도 CAN 정지 확인이 사라지면 새 이미지를 부팅 대상으로 선택하지 않습니다. 검증과 정지 확인이 모두 통과하면 다음 부팅 슬롯을 지정하고, 약 2초 뒤 재시작을 요청합니다. 새 앱 부팅 후 CAN·비상정지 입력·ESP-NOW·제어 및 라이다 태스크 초기화 확인을 통과하면 새 버전을 확정합니다. 검증이 실패하면 롤백 경로를 실행합니다.</li>
+  </ol>
+  <p><strong>별도 정비 부팅:</strong> 코드에는 정비 모드로 부팅했을 때 표시되는 <code>P4 OTA UPDATE</code> 화면도 있습니다. 그 화면의 <strong>CONNECT</strong>와 <strong>RESTART / EXIT</strong>는 센서설정에서 여는 일반 Wi-Fi 화면의 버튼과 구분됩니다.</p>
+  <div class="notice"><strong>보안·전원:</strong> OTA는 HMI Wi-Fi의 로컬 서브넷에서만 허용됩니다. 신뢰할 수 있는 사설 Wi-Fi에서 사용하고 업로드부터 재시작까지 전원을 유지하세요. 부트로더·파티션 테이블·통합 이미지와 TAG·앵커 펌웨어는 이 업로드 대상에서 제외됩니다.</div>
+  <p>관련 소스는 <a href="esp32p4_controller/main/ota_update.cpp">P4 OTA 처리</a>, <a href="esp32p4_controller/main/ota_upload.html">브라우저 업로드 화면</a>, <a href="tools/HmiOtaUpdater.cs">Windows 업데이트 도구</a>를 참고하세요.</p>
+
+  <h2 id="user-manual-7">7. 표시 이상 및 점검</h2>
+  <p>ESP-NOW 리모컨과 온보드 C6는 채널 1에서 브로드캐스트로 통신합니다. P4 수신부는 EZRT <strong>v1(20B)·v2(24B)·v3(32B)·v4(45B)</strong> 형식을 해석합니다. 현행 UWB 추종 위치 계산은 A0·A1·A2 거리와 저장된 설치값을 사용합니다. 구형 프레임을 해석할 수 있다는 점은 세 앵커를 사용하는 위치 계산이 가능하다는 뜻은 아닙니다.</p>
+  <p>C6 중계 펌웨어를 처음 갱신하면 활성화 요청 성공 후 P4도 자동 재시작하여 Wi-Fi와 ESP-NOW 중계 연결을 다시 초기화합니다. P4 부팅 로그의 <code>C6 STA ... channel=1 power_save=OFF</code> 및 <code>C6 ESP-NOW relay ready</code>는 초기화 완료를 나타내며, 실제 TAG 수신 확인은 <code>TAG RX</code> 로그와 화면의 RSSI·수신 상태로 구분합니다.</p>
+  <table><thead><tr><th>증상</th><th>확인 사항</th></tr></thead><tbody>
+    <tr><td>NO UWB SIGNAL</td><td>TAG 전원, ESP-NOW 연결, A0/A1 유효 마스크를 확인합니다.</td></tr>
+    <tr><td>NO LIDAR</td><td>LD06 전원, UART 배선, PWM 신호를 확인합니다.</td></tr>
+    <tr><td>차량이 움직이지 않음</td><td>CAN 상태, 추종 활성 여부, 센서 거리와 장애물 정지 조건을 확인합니다.</td></tr>
+    <tr><td>LCD 백색 화면</td><td>전원을 재인가하고 올바른 ESP32-P4 펌웨어가 기록됐는지 확인합니다.</td></tr>
+  </tbody></table>
+
+  <footer>펌웨어 UI: <code>main/ui/sweeper_ui.cpp</code></footer>
+</article>
+<article class="doc-part" id="controller-design" aria-label="ESP32-P4 개발 설계서">
+  <h2 class="part-title">ESP32-P4 Controller ↔ Makerfabs ESP32 UWB DW3000</h2>
+  <p class="sub">궤도형추종운반차의 현행 소스 기준 설계. 주기와 임계값은 코드 설정이며, 실제 장착 장비에서 측정한 성능값은 아닙니다.</p>
+
+  <h2 id="controller-design-1">1. 시스템 구성과 데이터 경로</h2>
+  <div class="arch"><div class="flow" aria-label="앵커에서 P4까지의 UWB 데이터 경로">
+    <div class="node yellow"><strong>A0 · A1 · A2</strong><br><span class="small">DW3000 거리 측정 응답</span></div>
+    <div class="arrow">⇄ UWB</div>
+    <div class="node green"><strong>TAG0</strong><br><span class="small">앵커별 거리 계산</span></div>
+    <div class="arrow">→ ESP-NOW</div>
+    <div class="node"><strong>온보드 ESP32-C6</strong><br><span class="small">TAG 패킷 중계</span></div>
+    <div class="arrow">→ SDIO</div>
+    <div class="node"><strong>ESP32-P4</strong><br><span class="small">위치 추정 · HMI · CAN</span></div>
+  </div></div>
+  <p>TAG가 보낸 거리·키·ADC 데이터와 수신 정보는 C6를 거쳐 P4에 도착합니다. P4는 LD06 라이다를 별도 UART로 읽고, CAN으로 좌우 모터 명령을 보내며 드라이버 피드백을 수신합니다. A0–P4 UART는 별도의 보조·시험 경로입니다.</p>
+
+  <h2 id="controller-design-2">2. DW3000 제어와 거리 측정</h2>
+  <p>Makerfabs 보드의 ESP32가 DW3000의 SPI와 무선 타이밍을 처리합니다. TAG가 각 앵커에 <code>POLL</code>을 보내면 <code>RESPONSE → FINAL → RESULT</code> 순서로 타임스탬프를 교환하고, TAG가 왕복 시간으로 거리를 계산합니다.</p>
+  <ul>
+    <li>앵커와 TAG 무선 설정은 PAN ID <code>0xDECA</code>, UWB 채널 5, 850 kbps, 프리앰블 1024입니다.</li>
+    <li>비콘을 사용하는 빌드에서는 100 ms TDMA 프레임을 사용합니다. 비콘리스 빌드에서 TAG 측정 목표 주기는 40 ms입니다. 실제 갱신 간격은 재시도와 송수신 처리에 따라 달라집니다.</li>
+    <li>DS-TWR 프레임과 타임스탬프 규격은 <a href="shared/tag_ds_twr_protocol.h">tag_ds_twr_protocol.h</a>에서 공통 관리합니다.</li>
+  </ul>
+
+  <h2 id="controller-design-3">3. 펌웨어 구성</h2>
+  <table><thead><tr><th>프로젝트</th><th>역할</th></tr></thead><tbody>
+    <tr><td><code>esp32p4_controller</code></td><td>ESP-IDF 기반 HMI, 위치 추정, LD06, CAN 및 P4 업데이트</td></tr>
+    <tr><td><code>anchor_robot</code></td><td>PlatformIO 공용 A0·A1·A2 펌웨어. 부팅 시 스트랩 핀으로 역할을 고릅니다.</td></tr>
+    <tr><td><code>tag_target</code></td><td>TAG0 DS-TWR, ESP-NOW, 리모컨 입력 및 거리 진단</td></tr>
+    <tr><td><code>shared</code></td><td>앵커·TAG·P4가 공유하는 프레임 정의 및 검증</td></tr>
+  </tbody></table>
+
+  <h2 id="controller-design-4">4. 앵커 역할과 P4 배선</h2>
+  <table><thead><tr><th>앵커</th><th>GPIO25</th><th>GPIO26</th><th>역할</th></tr></thead><tbody>
+    <tr><td>A0</td><td>개방</td><td>개방</td><td>마스터, 비콘 모드에서 비콘 송신 및 앵커 간 자동 측정 조정</td></tr>
+    <tr><td>A1</td><td>GND</td><td>개방</td><td>거리 응답 및 A1–A2 자동 측정</td></tr>
+    <tr><td>A2</td><td>개방</td><td>GND</td><td>거리 응답</td></tr>
+  </tbody></table>
+  <p>두 입력을 모두 GND에 연결하면 펌웨어가 잘못된 역할 설정으로 보고 대기합니다. 스트랩은 부팅 시 읽으므로 배선을 변경하면 재시작해야 합니다. 화면상 위치는 <strong>A1 — 라이다 — A0</strong>이며, A2는 기준선 위쪽에 표시합니다.</p>
+  <table><thead><tr><th>인터페이스</th><th>소스 기준 연결</th></tr></thead><tbody>
+    <tr><td>보조 A0–P4 UART, 115200 baud</td><td>A0 TX GPIO17 → P4 RX GPIO45, A0 RX GPIO16 ← P4 TX GPIO46. 연결 시 공통 접지.</td></tr>
+    <tr><td>LD06 → P4 UART2</td><td>LD06 TXD → P4 GPIO3, PWM 신호는 P4 GPIO4</td></tr>
+    <tr><td>CAN/TWAI, 500 kbps</td><td>P4 GPIO32 → 트랜시버 TXD, GPIO33 ← RXD</td></tr>
+  </tbody></table>
+
+  <h2 id="controller-design-5">5. TAG 데이터와 유효 마스크</h2>
+  <p>TAG는 ESP-NOW 채널 1에서 EZRT v4 바이너리 패킷을 보냅니다. 수신부는 v1(20B), v2(24B), v3(32B), v4(45B)를 구분하며, 구형 형식의 수신 가능 여부와 3앵커 추종 가능 여부는 별개입니다.</p>
+  <table><thead><tr><th>v4 필드</th><th>의미</th></tr></thead><tbody>
+    <tr><td><code>distance_cm[0..2]</code></td><td>A0·A1·A2까지의 거리(cm). 네 번째 슬롯은 예약값 0.</td></tr>
+    <tr><td><code>valid_mask</code></td><td>bit 0=A0, bit 1=A1, bit 2=A2. <code>0x07</code>은 세 값이 유효하다는 뜻이며 위치 계산 성공을 보장하지는 않습니다.</td></tr>
+    <tr><td><code>measurement_sequence</code>, <code>measurement_age_ms</code>, <code>session_id</code></td><td>새 측정과 재전송, 측정 시각 및 TAG 재시작 구분</td></tr>
+    <tr><td><code>key_state</code>, <code>adc0_raw</code>, <code>adc1_raw</code></td><td>리모컨 키와 ADC 원시값</td></tr>
+    <tr><td><code>diagnostic_mask</code>, 수신 전력, <code>crc16</code></td><td>앵커별 품질 정보와 프레임 무결성 검증</td></tr>
+  </tbody></table>
+
+  <h2 id="controller-design-6">6. P4 위치 계산과 추종</h2>
+  <ol>
+    <li>저장된 세 앵커 간 거리와 두 높이를 사용해 설치 형상을 구성하고, 수신 거리의 유효성·신선도·품질을 검사합니다.</li>
+    <li>3앵커 거리로 TAG 위치를 추정하고 거리·각도 필터를 적용합니다. 방향 후보를 충분히 구분할 수 없으면 <code>TAG POSITION AMBIGUOUS</code> 상태를 냅니다.</li>
+    <li>유효한 UWB 위치를 A0·A1 중점인 라이다 기준으로 옮겨 수평 거리와 추종 각도를 얻습니다. 화면 아래쪽 0°, 왼쪽 +, 오른쪽 −이며 후진 추종 범위는 ±60°입니다.</li>
+    <li>추종 모드는 UWB, LIDAR, BRIDGE 중 하나를 사용합니다. BRIDGE는 정상 UWB 위치로 대상이 연관된 경우에만 제한된 시간 동안 라이다 대상 위치를 이용합니다.</li>
+    <li>거리로 후진 속도를 구하고 각도 오차로 좌우 명령을 차등 계산합니다. CAN <code>0x701</code>은 명령, <code>0x5B8</code>은 드라이버 피드백입니다. 상세 백분율은 <a href="#pwm">M1/M2 명령표</a>를 참고하세요.</li>
+  </ol>
+
+  <h2 id="controller-design-7">7. 신호 손실과 정지 조건</h2>
+  <table><thead><tr><th>조건</th><th>제어 동작</th></tr></thead><tbody>
+    <tr><td>TAG 패킷 미수신</td><td>마지막 수신부터 센서 설정 01번의 정지대기 시간에 도달하면 UWB 추종 및 TAG 리모컨 명령을 차단합니다.</td></tr>
+    <tr><td>거리 만료 또는 위치 계산 실패</td><td>3앵커 UWB 추종에서 마지막 유효 위치 측정부터 같은 대기 시간을 적용합니다. 잠깐의 오류에는 이전 주행 명령을 유지할 수 있으며, 시간이 지나면 모터 명령을 0으로 보냅니다. 유효 위치가 한 번도 없으면 주행을 시작하지 않습니다.</td></tr>
+    <tr><td>추종 각도 범위 이탈 또는 근접 장애물</td><td>추종 명령을 정지합니다. 라이다 점의 색상 임계값과 실제 주행 차단 조건은 별도입니다.</td></tr>
+    <tr><td>앵커 거리 자동 측정</td><td>추종을 해제하고 모터 명령을 0으로 유지합니다.</td></tr>
+  </tbody></table>
+
+  <h2 id="controller-design-8">8. 앵커 간 거리 자동 측정</h2>
+  <p>P4가 센서 설정의 앵커거리측정 요청을 TAG로 보내고, TAG가 A0에 전달합니다. A0는 A0–A1과 A0–A2를 측정하고, A1–A2는 A1에 요청합니다. 완료 결과는 TAG를 거쳐 P4로 돌아옵니다.</p>
+  <ul>
+    <li>쌍마다 최대 24회 시도해 유효값 12개를 모읍니다. 시도 종료 후 10 ms 대기하며, A0는 전체 측정 시작 후 12초가 지나면 추가 시도를 중단합니다. P4 대기 한도는 20초입니다.</li>
+    <li>쌍별 8~12개 유효값, 변동폭 20 cm 이하가 필요합니다. 12개일 때 변동폭은 최댓값과 최솟값을 한 개씩 뺀 10개로 구합니다. 대표 거리는 중앙값입니다.</li>
+    <li>대표 거리 범위는 A0–A1 30~200 cm, 나머지 두 쌍 10~300 cm입니다. HMI에서 결과를 검토·적용하고 센서 설정에서 저장합니다.</li>
+  </ul>
+
+  <h2 id="controller-design-9">9. 빌드·플래시·시운전</h2>
+  <p><a href="#service">빌드·플래시 절차</a>에 따라 P4, 앵커, TAG를 각각 빌드하고 연결된 포트에 기록합니다. 앵커를 부팅한 뒤 역할 로그로 A0·A1·A2를 구분합니다. TAG 거리와 HMI 마커를 정지 상태에서 먼저 확인하고, 좌우 모터 방향과 비상정지를 검증한 뒤 저속 추종을 시험합니다.</p>
+
+  <h2 id="controller-design-10">10. 시리얼 진단</h2>
+  <table><thead><tr><th>로그</th><th>확인 항목</th></tr></thead><tbody>
+    <tr><td><code>ANCHORS</code></td><td>패킷 버전, A0·A1·A2 거리, 유효 마스크, 수신 경과 시간</td></tr>
+    <tr><td><code>UWB_RANGE</code> / <code>UWB_POSE</code></td><td>원시 거리, 보정·추정 상태, 기하 판정 및 잔차를 비교합니다.</td></tr>
+    <tr><td><code>CTRL</code> / <code>POSE</code></td><td>좌우 모터 명령·피드백과 추종 위치 추정을 확인합니다.</td></tr>
+    <tr><td><code>[A0] CAL</code></td><td>앵커 간 측정 요청 ID와 쌍별 대표 거리·유효 횟수</td></tr>
+  </tbody></table>
+
+  <h2 id="controller-design-11">11. 소스와 초기 설계 자료</h2>
+  <ul>
+    <li><a href="anchor_robot/anchor_robot.ino">공용 앵커 코드</a> · <a href="anchor_robot/anchor_ds_twr.h">앵커 측거·보정 코드</a> · <a href="tag_target/tag_target.ino">TAG 펌웨어</a></li>
+    <li><a href="shared/tag_remote_v4.h">TAG EZRT v4 정의</a> · <a href="shared/anchor_calibration_protocol.h">앵커 자동 측정 규격</a></li>
+    <li><a href="esp32p4_controller/main/main.cpp">P4 제어 코드</a> · <a href="esp32p4_controller/main/ui/sweeper_ui.cpp">P4 HMI 코드</a></li>
+    <li><a href="esp32p4_controller/esp32p4-controller.html">초기 설계 원문</a>에는 2026-08-07 기준 2앵커·UART 설계와 당시 검증 기록이 있습니다.</li>
+  </ul>
+</article>
+  </main>
+</div>
+</body>
+</html>

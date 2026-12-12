@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tracked_Follower_hmi — 구성 설계서</title>
+<style>
+  :root {
+    --blue:   #1565c0;
+    --green:  #2e7d32;
+    --orange: #e65100;
+    --purple: #6a1b9a;
+    --gray:   #37474f;
+    --bg:     #f5f7fa;
+    --card:   #ffffff;
+    --border: #cfd8dc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: #263238; font-size: 14px; }
+
+  header {
+    background: linear-gradient(135deg, #1a237e 0%, #283593 60%, #1565c0 100%);
+    color: #fff; padding: 28px 40px; border-bottom: 4px solid #0d47a1;
+  }
+  header h1 { font-size: 24px; font-weight: 700; letter-spacing: 0.5px; }
+  header p  { margin-top: 6px; font-size: 13px; opacity: 0.85; }
+  header .badge {
+    display: inline-block; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3);
+    border-radius: 12px; padding: 2px 10px; font-size: 11px; margin-top: 8px; margin-right: 6px;
+  }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 30px 24px 60px; }
+
+  h2 { font-size: 17px; font-weight: 700; color: var(--blue); border-left: 4px solid var(--blue);
+       padding-left: 10px; margin: 36px 0 16px; }
+  h3 { font-size: 14px; font-weight: 700; color: var(--gray); margin: 20px 0 10px; }
+
+  /* ── 시스템 블록 다이어그램 ── */
+  .diagram {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 28px 20px; overflow-x: auto;
+  }
+  .block {
+    border-radius: 8px; padding: 12px 16px; min-width: 130px; text-align: center;
+    font-size: 12px; font-weight: 600; line-height: 1.5; box-shadow: 0 2px 6px rgba(0,0,0,.1);
+  }
+  .block-tag    { background:#e3f2fd; border:2px solid #1976d2; color:#0d47a1; }
+  .block-uwb    { background:#e8f5e9; border:2px solid #388e3c; color:#1b5e20; }
+  .block-p4     { background:#fff3e0; border:2px solid #f57c00; color:#bf360c; }
+  .block-can    { background:#f3e5f5; border:2px solid #7b1fa2; color:#4a148c; }
+  .block-motor  { background:#fce4ec; border:2px solid #c62828; color:#b71c1c; }
+  .arrow {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 0 8px; font-size: 10px; color: #607d8b; min-width: 80px;
+  }
+  .arrow-line {
+    width: 100%; height: 2px; background: #90a4ae; position: relative; margin: 4px 0;
+  }
+  .arrow-line::after {
+    content: '▶'; position: absolute; right: -6px; top: -7px; font-size: 12px; color: #90a4ae;
+  }
+  .arrow-label { font-size: 10px; text-align: center; white-space: nowrap; }
+
+  /* ── 카드 ── */
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px 24px; margin-bottom: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.06);
+  }
+
+  /* ── 테이블 ── */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { background: #eceff1; text-align: left; padding: 9px 12px; font-weight: 700;
+       color: var(--gray); border-bottom: 2px solid var(--border); }
+  td { padding: 8px 12px; border-bottom: 1px solid #eceff1; vertical-align: top; }
+  tr:hover td { background: #f9fbe7; }
+  .pin-num  { font-family: monospace; font-weight: 700; color: var(--blue); }
+  .gpio     { font-family: monospace; font-weight: 700; color: var(--orange); }
+  .used     { color: #b71c1c; font-weight: 600; }
+  .avail    { color: #2e7d32; font-weight: 600; }
+  .assigned { color: var(--purple); font-weight: 700; background: #f3e5f5; }
+
+  /* ── CAN 프레임 ── */
+  .frame-table table { font-size: 12px; }
+  .frame-byte {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 56px; height: 40px; border: 2px solid; border-radius: 6px;
+    font-family: monospace; font-size: 11px; font-weight: 700; margin: 3px;
+  }
+  .fb-left  { background:#e3f2fd; border-color:#1976d2; color:#0d47a1; }
+  .fb-right { background:#e8f5e9; border-color:#388e3c; color:#1b5e20; }
+  .fb-flag  { background:#fff3e0; border-color:#f57c00; color:#bf360c; }
+  .fb-rsvd  { background:#f5f5f5; border-color:#bdbdbd; color:#757575; }
+  .fb-estop { background:#fce4ec; border-color:#c62828; color:#b71c1c; }
+
+  /* ── 코드 블록 ── */
+  pre {
+    background: #263238; color: #cfd8dc; border-radius: 8px; padding: 16px 18px;
+    font-size: 12px; line-height: 1.7; overflow-x: auto; margin: 10px 0;
+  }
+  code { font-family: 'Consolas', 'Courier New', monospace; }
+  .kw  { color: #80cbc4; }
+  .cm  { color: #78909c; }
+  .num { color: #f48fb1; }
+  .str { color: #a5d6a7; }
+
+  /* ── 경고/정보 박스 ── */
+  .note {
+    border-radius: 6px; padding: 10px 14px; margin: 10px 0; font-size: 13px;
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .note-warn { background: #fff8e1; border-left: 4px solid #ffc107; }
+  .note-info { background: #e3f2fd; border-left: 4px solid #1976d2; }
+  .note-ok   { background: #e8f5e9; border-left: 4px solid #43a047; }
+  .note-icon { font-size: 16px; }
+
+  /* ── 두 컬럼 ── */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 768px) { .two-col { grid-template-columns: 1fr; } }
+
+  footer {
+    text-align: center; color: #90a4ae; font-size: 11px; padding: 20px;
+    border-top: 1px solid var(--border); margin-top: 30px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Tracked_Follower_hmi — 구성 설계서</h1>
+  <p>ESP32-P4 (JC1060P470C_I_W) + UWB DW3000 앵커 + CAN 확장 보드 + 4WD 모터 컨트롤러</p>
+  <span class="badge">Rev 2.0 · 2026-10-04</span>
+  <span class="badge">ESP32-P4 · ESP-IDF 5.x</span>
+  <span class="badge">CAN 500 kbps</span>
+</header>
+
+<main>
+
+<div class="card">
+  <h3>VS Code 빌드와 플래시</h3>
+  <p><code>Tracked_Follower_hmi.code-workspace</code>를 열고 작업 영역을 신뢰합니다.
+     Tasks 확장(<code>actboy168.tasks</code>)이 설치되어 있으면 하단 상태 표시줄에서
+     P4, Tag, Anchor의 빌드 및 쓰기 버튼을 사용할 수 있습니다.</p>
+  <p>쓰기 버튼을 누르면 터미널에 연결된 COM 포트 목록이 표시됩니다. 해당 장치의 번호를 입력하고 Enter를 누르세요.
+     취소하려면 번호 없이 Enter를 누릅니다. 포트는 각 쓰기 작업마다 별도로 선택합니다.</p>
+  <p>버튼이 보이지 않으면 확장이 활성화되어 있는지 확인하고 VS Code 창을 다시 로드하세요.
+     P4는 ESP-IDF, Tag와 Anchor는 PlatformIO가 필요합니다.</p>
+</div>
+
+<div class="note ok" style="margin-bottom:20px">
+  <strong>현행 통신 구조(Rev 2.0):</strong>
+  거리·버튼·ADC 데이터는 <code>Tag → ESP-NOW → 온보드 ESP32-C6 → ESP-Hosted/SDIO → ESP32-P4</code>로 전달한다.
+  추종 상태는 반대로 <code>ESP32-P4 → ESP-Hosted/SDIO → ESP32-C6 → ESP-NOW → Tag</code>로 전달한다.
+  GPIO45/46 UART는 C6 통신선이 아니며 A0/시뮬레이터용 보조 경로다.
+</div>
+
+<div class="card">
+  <h3>현행 C6 ESP-NOW 릴레이 구성과 재빌드</h3>
+  <table>
+    <tr><th>항목</th><th>경로/설명</th></tr>
+    <tr><td>C6 릴레이 영구 원본</td><td><code>esp32p4_controller/main/espnow/c6_relay/ez_espnow_relay.c</code></td></tr>
+    <tr><td>빌드용 동기화 위치</td><td><code>managed_components/espressif__esp_hosted/slave/main/ez_espnow_relay.c</code> (Git 제외 경로이므로 직접 원본으로 사용하지 않음)</td></tr>
+    <tr><td>C6 빌드 프로젝트</td><td><code>esp32p4_controller/managed_components/espressif__esp_hosted/slave</code>에서 <code>idf.py build</code></td></tr>
+    <tr><td>생성 이미지</td><td><code>C:\espbld\tracked_follower_hmi\c6_espnow_relay\network_adapter.bin</code> (원본 프로젝트와 분리된 빌드 경로)</td></tr>
+    <tr><td>P4 포함 이미지</td><td><code>esp32p4_controller/main/espnow/c6_espnow_relay.bin</code>으로 복사</td></tr>
+    <tr><td>P4 측 연동</td><td><code>main/espnow/sweeper_espnow.cpp/.h</code>; EZRX 수신 및 EZTX 상태 송신</td></tr>
+    <tr><td>C6 Reset</td><td><code>C6_CHIP_PU</code> (JP1-26): LOW=리셋, HIGH=실행. ESP-Hosted가 P4 <code>GPIO54</code>로 제어하며 P4 부팅 때 C6를 자동 재시작한다.</td></tr>
+    <tr><td>C6 Boot</td><td><code>C6_IO9</code> (JP1-24): 리셋 해제 순간 LOW이면 UART 다운로드 모드, HIGH이면 정상 Flash 부팅</td></tr>
+    <tr><td>C6 UART0</td><td><code>C6_U0RXD</code> JP1-20, <code>C6_U0TXD</code> JP1-22 (외부 USB-UART 사용 시 TX/RX 교차 연결, 3.3 V 레벨)</td></tr>
+    <tr><td>OTA 버전</td><td>C6 이미지를 교체할 때 <code>C6_RELAY_IMAGE_VERSION</code>을 증가시켜 기존 장치도 재설치되게 한다.</td></tr>
+  </table>
+  <pre><code>cd esp32p4_controller
+powershell -ExecutionPolicy Bypass -File tools\build_c6_relay.ps1
+
+# 스크립트 내부 절차:
+# 1) 영구 원본을 managed_components의 C6 빌드 트리에 동기화
+# 2) C:\espbld\tracked_follower_hmi\c6_espnow_relay 경로에서 slave 프로젝트 빌드
+# 3) network_adapter.bin을 main/espnow/c6_espnow_relay.bin으로 복사</code></pre>
+  <p><strong>프로토콜:</strong> EZRX(<code>0x455A5258</code>)는 Tag 20-byte 데이터와 MAC/RSSI를 C6에서 P4로 전달한다.
+  EZTX(<code>0x455A5458</code>)는 P4의 9-byte FOLLOW 상태를 C6로 전달하며, C6가 ESP-NOW broadcast로 Tag에 송신한다.
+  Tag는 CRC와 magic을 검사하고 300 ms 동안 새 상태가 없으면 <code>LED_Follow</code>를 OFF한다.</p>
+  <div class="note note-info" style="margin-top:10px">
+    <span class="note-icon">ℹ️</span>
+    <span><strong>C6 수동 다운로드:</strong> JP1-24 <code>C6_IO9</code>를 GND에 연결 → JP1-26 <code>C6_CHIP_PU</code>를 잠시 LOW 후 HIGH → IO9 해제. 정상 재부팅은 IO9를 HIGH/오픈 상태로 두고 CHIP_PU만 LOW→HIGH 한다. 외부 신호는 반드시 3.3 V 레벨을 사용한다.</span>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     1. 시스템 블록 다이어그램
+════════════════════════════════════════════ -->
+<h2>1. 시스템 블록 다이어그램</h2>
+
+<div class="card">
+  <h3>① 현행 전체 구성</h3>
+  <div style="display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px">
+    <div class="block block-tag" style="min-width:150px"><strong>🏷 UWB Tag</strong><br><code>tag_target</code><br>ESP32 + DW3000<br><small>BTN·ADC·LED GPIO22/32</small></div>
+    <div style="align-self:center;color:#1976d2;font-weight:bold">ESP-NOW<br>EZRT →<br>← EZFS</div>
+    <div class="block block-p4" style="min-width:150px"><strong>📡 온보드 ESP32-C6</strong><br>양방향 릴레이<br><small>Wi-Fi ch.1</small></div>
+    <div style="align-self:center;color:#6a1b9a;font-weight:bold">ESP-Hosted<br>SDIO GPIO14~19<br>↔</div>
+    <div class="block block-p4" style="min-width:170px"><strong>🖥 ESP32-P4 HMI</strong><br><code>esp32p4_controller</code><br><small>실제 FOLLOW 상태·안전 제어</small></div>
+    <div style="align-self:center;color:#c62828;font-weight:bold">CAN 500 kbps<br>GPIO32/33 →</div>
+    <div class="block block-motor" style="min-width:145px"><strong>⚙ 모터 컨트롤러</strong><br>4WD FL/FR/RL/RR</div>
+  </div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:18px">
+    <div class="block block-anchor"><strong>📡 A0 Master</strong><br><code>anchor_robot</code><br>BEACON·RESP·REPORT 수신</div>
+    <div style="align-self:center;color:#7e57c2;font-weight:bold">UWB ↔ Tag ↔ UWB</div>
+    <div class="block block-anchor"><strong>📡 A1 Slave</strong><br><code>anchor_robot</code><br>RESP</div>
+  </div>
+  <p style="margin-top:16px"><strong>중요:</strong> A0 GPIO17/16 ↔ P4 GPIO45/46 UART는 C6 통신이 아니며 보조·시뮬레이터 경로다. 현행 실제 Tag 데이터는 C6/SDIO 경로로 P4에 들어온다.</p>
+</div>
+
+<div class="card">
+  <h3>② 현행 통신 시퀀스</h3>
+  <table>
+    <tr><th>주기/순서</th><th>송신 → 수신</th><th>내용</th></tr>
+    <tr><td>100 ms</td><td>A0 → Tag/A1 (UWB)</td><td>TDMA BEACON, frame 100 ms, slot 60 ms</td></tr>
+    <tr><td>Beacon + 20 ms</td><td>Tag → A0/A1 (UWB)</td><td>POLL</td></tr>
+    <tr><td>+2000 µs / +7000 µs</td><td>A0 / A1 → Tag (UWB)</td><td>각 Anchor RESPONSE</td></tr>
+    <tr><td>측거 직후</td><td>Tag → A0 (UWB)</td><td>REPORT: mask, A0/A1 거리, ADC</td></tr>
+    <tr><td>75 ms 및 버튼 이벤트</td><td>Tag → C6 (ESP-NOW)</td><td>EZRT 20-byte: 거리, ADC, valid mask, key state</td></tr>
+    <tr><td>즉시</td><td>C6 → P4 (ESP-Hosted/SDIO)</td><td>EZRX: Tag 패킷 + source MAC + RSSI</td></tr>
+    <tr><td>약 100 ms</td><td>P4 → C6 → Tag</td><td>EZTX/EZFS 9-byte: 실제 <code>g_follow_enabled</code>, CRC16</td></tr>
+  </table>
+  <p><code>LED_Follow</code>는 P4 피드백이 ON이고 300 ms 이내 최신일 때만 켜진다. <code>LED_UWB_FAIL</code>은 A0/A1 valid mask가 <code>0x03</code>이 아니거나 거리 갱신이 300 ms를 넘으면 켜진다.</p>
+</div>
+
+<!-- 1-A. 전체 구성 개요 -->
+<div class="card" style="display:none;overflow-x:auto">
+<h3 style="margin-bottom:16px">① 레거시 A0-UART 구성 개요 (현행 주 데이터 경로 아님)</h3>
+<div style="min-width:860px">
+<svg viewBox="0 0 860 320" xmlns="http://www.w3.org/2000/svg" style="width:100%;font-family:'Segoe UI',Arial,sans-serif;font-size:12px">
+
+  <!-- ── Tag ── -->
+  <rect x="10" y="100" width="120" height="80" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="70" y="122" text-anchor="middle" font-weight="bold" fill="#0d47a1">🏷 UWB Tag</text>
+  <text x="70" y="138" text-anchor="middle" fill="#1565c0">tag_target.ino</text>
+  <text x="70" y="153" text-anchor="middle" fill="#546e7a" font-size="10">Makerfabs ESP32</text>
+  <text x="70" y="165" text-anchor="middle" fill="#546e7a" font-size="10">+ DW3000</text>
+
+  <!-- Tag → A0 UWB -->
+  <line x1="130" y1="125" x2="188" y2="108" stroke="#7e57c2" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <polygon points="188,108 178,102 183,111" fill="#7e57c2"/>
+  <text x="155" y="106" text-anchor="middle" fill="#7e57c2" font-size="10">POLL</text>
+
+  <!-- A0 → Tag UWB -->
+  <line x1="188" y1="118" x2="130" y2="135" stroke="#7e57c2" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <polygon points="130,135 140,129 135,140" fill="#7e57c2"/>
+  <text x="158" y="132" text-anchor="middle" fill="#7e57c2" font-size="10">RESP</text>
+
+  <!-- Tag → A0 REPORT -->
+  <line x1="130" y1="148" x2="188" y2="160" stroke="#ab47bc" stroke-width="2" stroke-dasharray="5,3"/>
+  <polygon points="188,160 177,154 179,164" fill="#ab47bc"/>
+  <text x="155" y="148" text-anchor="middle" fill="#ab47bc" font-size="10">REPORT</text>
+
+  <!-- Tag → A1 UWB (점선) -->
+  <line x1="130" y1="140" x2="188" y2="225" stroke="#7e57c2" stroke-width="1" stroke-dasharray="3,4"/>
+  <polygon points="188,225 176,220 183,229" fill="#7e57c2"/>
+
+  <!-- ── A0 Master ── -->
+  <rect x="190" y="70" width="130" height="100" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="255" y="91" text-anchor="middle" font-weight="bold" fill="#1b5e20">📡 앵커 A0</text>
+  <text x="255" y="106" text-anchor="middle" fill="#2e7d32">Master (왼쪽)</text>
+  <text x="255" y="121" text-anchor="middle" fill="#2e7d32">anchor_robot</text>
+  <text x="255" y="137" text-anchor="middle" fill="#546e7a" font-size="10">Makerfabs ESP32</text>
+  <text x="255" y="150" text-anchor="middle" fill="#546e7a" font-size="10">+ DW3000</text>
+  <text x="255" y="163" text-anchor="middle" fill="#c62828" font-size="10" font-weight="bold">GPIO17 TX / GPIO16 RX</text>
+
+  <!-- ── A1 Slave ── -->
+  <rect x="190" y="200" width="130" height="80" rx="8" fill="#f1f8e9" stroke="#7cb342" stroke-width="1.5"/>
+  <text x="255" y="221" text-anchor="middle" font-weight="bold" fill="#33691e">📡 앵커 A1</text>
+  <text x="255" y="236" text-anchor="middle" fill="#558b2f">Slave (오른쪽)</text>
+  <text x="255" y="251" text-anchor="middle" fill="#558b2f">anchor_robot (GPIO25 role)</text>
+  <text x="255" y="266" text-anchor="middle" fill="#546e7a" font-size="10">UWB 응답만 수행</text>
+
+  <!-- A1 → Tag RESP -->
+  <line x1="190" y1="235" x2="130" y2="165" stroke="#7e57c2" stroke-width="1" stroke-dasharray="3,4"/>
+  <polygon points="130,165 139,160 133,170" fill="#7e57c2"/>
+  <text x="148" y="195" text-anchor="middle" fill="#7e57c2" font-size="10">RESP(A1)</text>
+
+  <!-- A0 UART → P4 -->
+  <line x1="320" y1="120" x2="398" y2="150" stroke="#e65100" stroke-width="2.5"/>
+  <polygon points="398,150 386,144 388,155" fill="#e65100"/>
+  <text x="355" y="121" text-anchor="middle" fill="#e65100" font-weight="bold" font-size="11">UART</text>
+  <text x="355" y="133" text-anchor="middle" fill="#e65100" font-size="10">115200bps</text>
+  <text x="355" y="145" text-anchor="middle" fill="#e65100" font-size="10">D,dL,dR,mask</text>
+
+  <!-- A1 no connection arrow (×) -->
+  <text x="358" y="235" text-anchor="middle" fill="#b71c1c" font-size="18" font-weight="bold">✕</text>
+  <text x="358" y="252" text-anchor="middle" fill="#b71c1c" font-size="10">UART 없음</text>
+
+  <!-- A0 Beacon broadcast -->
+  <path d="M 230 70 Q 240 30 320 40" stroke="#ff9800" stroke-width="1.5" fill="none" stroke-dasharray="4,3"/>
+  <polygon points="320,40 308,36 313,46" fill="#ff9800"/>
+  <text x="265" y="28" text-anchor="middle" fill="#e65100" font-size="10">BEACON (broadcast)</text>
+
+  <!-- ── ESP32-P4 ── -->
+  <rect x="400" y="100" width="145" height="110" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="472" y="121" text-anchor="middle" font-weight="bold" fill="#bf360c">🖥 ESP32-P4 HMI</text>
+  <text x="472" y="136" text-anchor="middle" fill="#e65100">JC1060P470C_I_W</text>
+  <text x="472" y="151" text-anchor="middle" fill="#546e7a" font-size="10">7" 1024×600 LCD</text>
+  <text x="472" y="163" text-anchor="middle" fill="#546e7a" font-size="10">esp32p4_controller.ino</text>
+  <text x="472" y="178" text-anchor="middle" fill="#1565c0" font-size="10" font-weight="bold">UART RX: GPIO45 (FPC3-3)</text>
+  <text x="472" y="191" text-anchor="middle" fill="#6a1b9a" font-size="10" font-weight="bold">CAN TX: GPIO28 (FPC4-6)</text>
+
+  <!-- P4 → CAN board (FPC4) -->
+  <line x1="545" y1="155" x2="608" y2="155" stroke="#6a1b9a" stroke-width="2.5"/>
+  <polygon points="608,155 598,150 598,160" fill="#6a1b9a"/>
+  <text x="576" y="145" text-anchor="middle" fill="#6a1b9a" font-weight="bold" font-size="11">FPC4</text>
+  <text x="576" y="157" text-anchor="middle" fill="#6a1b9a" font-size="10">GPIO28/29</text>
+  <text x="576" y="168" text-anchor="middle" fill="#6a1b9a" font-size="10">TWAI 로직</text>
+
+  <!-- ── CAN Board ── -->
+  <rect x="610" y="110" width="115" height="80" rx="8" fill="#f3e5f5" stroke="#7b1fa2" stroke-width="2"/>
+  <text x="667" y="130" text-anchor="middle" font-weight="bold" fill="#4a148c">⚡ CAN 확장</text>
+  <text x="667" y="145" text-anchor="middle" fill="#6a1b9a">보드</text>
+  <text x="667" y="160" text-anchor="middle" fill="#6a1b9a" font-size="10">SN65HVD230</text>
+  <text x="667" y="174" text-anchor="middle" fill="#546e7a" font-size="10">3.3V 동작</text>
+  <text x="667" y="186" text-anchor="middle" fill="#546e7a" font-size="10">FPC4 소켓 장착</text>
+
+  <!-- CAN Board → CAN Bus -->
+  <line x1="725" y1="150" x2="788" y2="150" stroke="#c62828" stroke-width="2.5"/>
+  <polygon points="788,150 778,145 778,155" fill="#c62828"/>
+  <text x="756" y="143" text-anchor="middle" fill="#c62828" font-weight="bold" font-size="11">CAN BUS</text>
+  <text x="756" y="155" text-anchor="middle" fill="#c62828" font-size="10">CANH/CANL</text>
+  <text x="756" y="166" text-anchor="middle" fill="#c62828" font-size="10">500 kbps</text>
+
+  <!-- ── Motor Controller ── -->
+  <rect x="790" y="90" width="60" height="130" rx="8" fill="#fce4ec" stroke="#c62828" stroke-width="2"/>
+  <text x="820" y="112" text-anchor="middle" font-weight="bold" fill="#b71c1c" font-size="11">⚙ 모터</text>
+  <text x="820" y="126" text-anchor="middle" fill="#b71c1c" font-size="11">컨트롤러</text>
+  <line x1="800" y1="140" x2="840" y2="140" stroke="#ccc" stroke-width="1"/>
+  <text x="820" y="156" text-anchor="middle" fill="#c62828" font-size="10">FL ●</text>
+  <text x="820" y="170" text-anchor="middle" fill="#c62828" font-size="10">FR ●</text>
+  <text x="820" y="184" text-anchor="middle" fill="#c62828" font-size="10">RL ●</text>
+  <text x="820" y="198" text-anchor="middle" fill="#c62828" font-size="10">RR ●</text>
+
+  <!-- Legend -->
+  <line x1="10" y1="295" x2="35" y2="295" stroke="#7e57c2" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="40" y="299" fill="#555" font-size="10">UWB 무선</text>
+  <line x1="115" y1="295" x2="140" y2="295" stroke="#e65100" stroke-width="2.5"/>
+  <text x="145" y="299" fill="#555" font-size="10">UART (유선)</text>
+  <line x1="225" y1="295" x2="250" y2="295" stroke="#6a1b9a" stroke-width="2.5"/>
+  <text x="255" y="299" fill="#555" font-size="10">FPC4 (Expand IO)</text>
+  <line x1="355" y1="295" x2="380" y2="295" stroke="#c62828" stroke-width="2.5"/>
+  <text x="385" y="299" fill="#555" font-size="10">CAN BUS</text>
+</svg>
+</div>
+</div>
+
+<!-- 1-B. UWB TWR 시퀀스 다이어그램 -->
+<div class="card" style="display:none">
+<h3 style="margin-bottom:14px">② UWB TWR 시퀀스 (거리 측정용; P4 전달은 현행 ESP-NOW 사용)</h3>
+<div style="overflow-x:auto">
+<svg viewBox="0 0 820 300" xmlns="http://www.w3.org/2000/svg" style="min-width:700px;width:100%;font-family:'Segoe UI',Arial,sans-serif;font-size:11px">
+
+  <!-- 라이프라인 헤더 -->
+  <rect x="30"  y="10" width="110" height="32" rx="5" fill="#e3f2fd" stroke="#1976d2" stroke-width="1.5"/>
+  <text x="85"  y="31" text-anchor="middle" font-weight="bold" fill="#0d47a1">🏷 Tag (사람)</text>
+
+  <rect x="260" y="10" width="120" height="32" rx="5" fill="#e8f5e9" stroke="#388e3c" stroke-width="1.5"/>
+  <text x="320" y="31" text-anchor="middle" font-weight="bold" fill="#1b5e20">📡 A0 Master</text>
+
+  <rect x="500" y="10" width="120" height="32" rx="5" fill="#f1f8e9" stroke="#7cb342" stroke-width="1.5"/>
+  <text x="560" y="31" text-anchor="middle" font-weight="bold" fill="#33691e">📡 A1 Slave</text>
+
+  <rect x="680" y="10" width="110" height="32" rx="5" fill="#fff3e0" stroke="#f57c00" stroke-width="1.5"/>
+  <text x="735" y="31" text-anchor="middle" font-weight="bold" fill="#bf360c">🖥 ESP32-P4</text>
+
+  <!-- 라이프라인 수직선 -->
+  <line x1="85"  y1="42" x2="85"  y2="290" stroke="#1976d2" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="320" y1="42" x2="320" y2="290" stroke="#388e3c" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="560" y1="42" x2="560" y2="290" stroke="#7cb342" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="735" y1="42" x2="735" y2="290" stroke="#f57c00" stroke-width="1" stroke-dasharray="4,3"/>
+
+  <!-- Step 1: A0 sends BEACON -->
+  <line x1="320" y1="65" x2="85" y2="75" stroke="#ff9800" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="320" y1="65" x2="560" y2="75" stroke="#ff9800" stroke-width="2" stroke-dasharray="4,2"/>
+  <rect x="280" y="55" width="80" height="16" rx="3" fill="#fff3e0" stroke="#ff9800"/>
+  <text x="320" y="67" text-anchor="middle" fill="#e65100" font-weight="bold">① BEACON</text>
+  <text x="180" y="62" fill="#e65100" font-size="10">broadcast (1400ms 주기)</text>
+  <text x="370" y="62" fill="#ff9800" font-size="10">TDMA 프레임 동기화</text>
+
+  <!-- Step 2: Tag sends POLL -->
+  <line x1="85" y1="105" x2="320" y2="115" stroke="#7e57c2" stroke-width="2"/>
+  <line x1="85" y1="105" x2="560" y2="115" stroke="#7e57c2" stroke-width="2" stroke-dasharray="4,2"/>
+  <rect x="50"  y="95" width="70" height="16" rx="3" fill="#ede7f6" stroke="#7e57c2"/>
+  <text x="85" y="107" text-anchor="middle" fill="#4527a0" font-weight="bold">② POLL</text>
+  <text x="175" y="102" fill="#7e57c2" font-size="10">broadcast → A0, A1 동시 수신</text>
+
+  <!-- Step 3: A0 sends RESPONSE -->
+  <line x1="320" y1="148" x2="85" y2="158" stroke="#388e3c" stroke-width="2"/>
+  <rect x="270" y="138" width="100" height="16" rx="3" fill="#e8f5e9" stroke="#388e3c"/>
+  <text x="320" y="150" text-anchor="middle" fill="#1b5e20" font-weight="bold">③ RESPONSE (A0)</text>
+  <text x="150" y="135" fill="#388e3c" font-size="10">지연 2000µs</text>
+
+  <!-- Step 4: A1 sends RESPONSE -->
+  <line x1="560" y1="175" x2="85" y2="185" stroke="#7cb342" stroke-width="2"/>
+  <rect x="510" y="165" width="100" height="16" rx="3" fill="#f1f8e9" stroke="#7cb342"/>
+  <text x="560" y="177" text-anchor="middle" fill="#33691e" font-weight="bold">④ RESPONSE (A1)</text>
+  <text x="350" y="162" fill="#7cb342" font-size="10">지연 7000µs</text>
+
+  <!-- Step 5: Tag calcs + sends REPORT -->
+  <line x1="85" y1="215" x2="320" y2="225" stroke="#ab47bc" stroke-width="2.5"/>
+  <line x1="85" y1="215" x2="560" y2="223" stroke="#ab47bc" stroke-width="1.5" stroke-dasharray="3,3"/>
+  <rect x="30"  y="205" width="110" height="16" rx="3" fill="#fce4ec" stroke="#ab47bc"/>
+  <text x="85" y="217" text-anchor="middle" fill="#6a1b9a" font-weight="bold">⑤ REPORT 송신</text>
+  <text x="195" y="202" fill="#ab47bc" font-size="10">TWR 계산: d_A0, d_A1 (cm)</text>
+  <text x="195" y="213" fill="#ab47bc" font-size="10">payload: [mask][d_A0 LE][d_A1 LE]</text>
+
+  <!-- Step 6: A0 receives REPORT → extracts distances -->
+  <rect x="270" y="238" width="100" height="16" rx="3" fill="#e8f5e9" stroke="#388e3c"/>
+  <text x="320" y="250" text-anchor="middle" fill="#1b5e20" font-weight="bold">⑥ REPORT 수신</text>
+  <text x="430" y="247" fill="#388e3c" font-size="10">d_left=d_A0, d_right=d_A1 추출</text>
+
+  <!-- Step 7: A0 → P4 UART -->
+  <line x1="320" y1="268" x2="735" y2="268" stroke="#e65100" stroke-width="2.5"/>
+  <polygon points="735,268 723,263 723,273" fill="#e65100"/>
+  <rect x="465" y="258" width="125" height="16" rx="3" fill="#fff3e0" stroke="#e65100"/>
+  <text x="527" y="270" text-anchor="middle" fill="#bf360c" font-weight="bold">⑦ UART: "D,dL,dR,mask\n"</text>
+  <text x="390" y="258" fill="#e65100" font-size="10">Serial2 (GPIO17 TX → GPIO45 RX)</text>
+
+  <!-- Arrow marker -->
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#ff9800"/>
+    </marker>
+  </defs>
+
+  <!-- 주석: A1은 UART 없음 -->
+  <text x="560" y="258" text-anchor="middle" fill="#b71c1c" font-size="11" font-weight="bold">✕ P4와 UART 없음</text>
+</svg>
+</div>
+
+<div class="note note-info" style="margin-top:10px">
+  <span class="note-icon">ℹ️</span>
+  <div>
+    <strong>A0 (Master)만 ESP32-P4와 UART로 연결</strong> — A1(Slave)은 UWB 응답만 담당.<br>
+    A0가 Tag REPORT를 수신하여 양쪽 거리(d_A0, d_A1)를 모두 추출한 뒤 한 번에 전송합니다.<br>
+    전송 주기: Tag TWR 1회 = TDMA 1400ms 주기 (약 0.7Hz)
+  </div>
+</div>
+</div>
+
+<!-- 1-C. UART / CAN 연결 배선 -->
+<div class="card" style="display:none">
+<h3 style="margin-bottom:14px">③ A0 ↔ ESP32-P4 UART 보조/레거시 배선 및 CAN 배선</h3>
+<div style="overflow-x:auto">
+<svg viewBox="0 0 820 210" xmlns="http://www.w3.org/2000/svg" style="min-width:700px;width:100%;font-family:'Segoe UI',Arial,sans-serif;font-size:11px">
+
+  <!-- A0 -->
+  <rect x="10" y="40" width="160" height="130" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="90" y="58" text-anchor="middle" font-weight="bold" fill="#1b5e20">📡 앵커 A0</text>
+  <text x="90" y="72" text-anchor="middle" fill="#2e7d32" font-size="10">anchor_robot.ino</text>
+  <text x="90" y="86" text-anchor="middle" fill="#2e7d32" font-size="10">Makerfabs ESP32 UWB</text>
+
+  <rect x="115" y="98"  width="55" height="18" rx="3" fill="#c8e6c9" stroke="#388e3c"/>
+  <text x="142" y="111" text-anchor="middle" fill="#1b5e20" font-weight="bold">GPIO17</text>
+  <text x="90"  y="111" text-anchor="middle" fill="#546e7a" font-size="10">TX (UART2)</text>
+
+  <rect x="115" y="122" width="55" height="18" rx="3" fill="#c8e6c9" stroke="#388e3c"/>
+  <text x="142" y="135" text-anchor="middle" fill="#1b5e20" font-weight="bold">GPIO16</text>
+  <text x="90"  y="135" text-anchor="middle" fill="#546e7a" font-size="10">RX (UART2)</text>
+
+  <text x="90" y="157" text-anchor="middle" fill="#546e7a" font-size="10">DW3000 UWB</text>
+  <text x="90" y="170" text-anchor="middle" fill="#546e7a" font-size="10">(SPI 내부 연결)</text>
+
+  <!-- UART wire A0→P4 -->
+  <line x1="170" y1="107" x2="278" y2="107" stroke="#e65100" stroke-width="2.5"/>
+  <polygon points="278,107 268,103 268,111" fill="#e65100"/>
+  <text x="224" y="100" text-anchor="middle" fill="#e65100" font-weight="bold">TX→RX</text>
+  <text x="224" y="118" text-anchor="middle" fill="#e65100" font-size="10">115200 bps</text>
+
+  <line x1="278" y1="131" x2="170" y2="131" stroke="#e65100" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <polygon points="170,131 180,127 180,135" fill="#e65100"/>
+  <text x="224" y="144" text-anchor="middle" fill="#e65100" font-size="10">RX←TX (예비)</text>
+
+  <!-- ESP32-P4 -->
+  <rect x="280" y="20" width="200" height="170" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="380" y="40" text-anchor="middle" font-weight="bold" fill="#bf360c">🖥 ESP32-P4 HMI</text>
+  <text x="380" y="54" text-anchor="middle" fill="#e65100" font-size="10">JC1060P470C_I_W</text>
+
+  <!-- UART pins on P4 -->
+  <rect x="280" y="95" width="60" height="18" rx="3" fill="#ffe0b2" stroke="#f57c00"/>
+  <text x="310" y="108" text-anchor="middle" fill="#bf360c" font-weight="bold">GPIO45</text>
+  <text x="380" y="108" text-anchor="middle" fill="#546e7a" font-size="10">FPC3-3 UART1 RX</text>
+
+  <rect x="280" y="119" width="60" height="18" rx="3" fill="#ffe0b2" stroke="#f57c00"/>
+  <text x="310" y="132" text-anchor="middle" fill="#bf360c" font-weight="bold">GPIO46</text>
+  <text x="380" y="132" text-anchor="middle" fill="#546e7a" font-size="10">FPC3-4 UART1 TX</text>
+
+  <!-- CAN pins on P4 -->
+  <rect x="420" y="95"  width="60" height="18" rx="3" fill="#e1bee7" stroke="#7b1fa2"/>
+  <text x="450" y="108" text-anchor="middle" fill="#4a148c" font-weight="bold">GPIO28</text>
+  <text x="380" y="156" text-anchor="middle" fill="#546e7a" font-size="10">FPC4-6 CAN TX</text>
+
+  <rect x="420" y="119" width="60" height="18" rx="3" fill="#e1bee7" stroke="#7b1fa2"/>
+  <text x="450" y="132" text-anchor="middle" fill="#4a148c" font-weight="bold">GPIO29</text>
+  <text x="380" y="170" text-anchor="middle" fill="#546e7a" font-size="10">FPC4-7 CAN RX</text>
+
+  <text x="380" y="68" text-anchor="middle" fill="#546e7a" font-size="10">TWAI 드라이버 (esp-idf)</text>
+
+  <!-- FPC4 wire P4→CAN board -->
+  <line x1="480" y1="104" x2="568" y2="104" stroke="#6a1b9a" stroke-width="2.5"/>
+  <polygon points="568,104 558,100 558,108" fill="#6a1b9a"/>
+  <text x="524" y="97" text-anchor="middle" fill="#6a1b9a" font-weight="bold">CAN TX</text>
+
+  <line x1="568" y1="128" x2="480" y2="128" stroke="#6a1b9a" stroke-width="2"/>
+  <polygon points="480,128 490,124 490,132" fill="#6a1b9a"/>
+  <text x="524" y="142" text-anchor="middle" fill="#6a1b9a">CAN RX</text>
+
+  <text x="524" y="116" text-anchor="middle" fill="#6a1b9a" font-size="10">FPC4 케이블</text>
+
+  <!-- CAN Expansion Board -->
+  <rect x="570" y="60" width="130" height="100" rx="8" fill="#f3e5f5" stroke="#7b1fa2" stroke-width="2"/>
+  <text x="635" y="78" text-anchor="middle" font-weight="bold" fill="#4a148c">⚡ CAN 확장 보드</text>
+  <text x="635" y="92" text-anchor="middle" fill="#6a1b9a" font-size="10">SN65HVD230</text>
+  <text x="635" y="105" text-anchor="middle" fill="#546e7a" font-size="10">FPC4 소켓</text>
+  <text x="635" y="118" text-anchor="middle" fill="#546e7a" font-size="10">3.3V 동작</text>
+  <text x="635" y="131" text-anchor="middle" fill="#546e7a" font-size="10">120Ω 종단</text>
+  <text x="635" y="144" text-anchor="middle" fill="#546e7a" font-size="10">CANH / CANL 출력</text>
+
+  <!-- CAN BUS -->
+  <line x1="700" y1="110" x2="780" y2="110" stroke="#c62828" stroke-width="3"/>
+  <polygon points="780,110 770,106 770,114" fill="#c62828"/>
+  <text x="740" y="102" text-anchor="middle" fill="#c62828" font-weight="bold">CAN BUS</text>
+  <text x="740" y="125" text-anchor="middle" fill="#c62828" font-size="10">500 kbps</text>
+
+  <rect x="782" y="80" width="30" height="20" rx="3" fill="#ffcdd2" stroke="#c62828"/>
+  <text x="797" y="94" text-anchor="middle" fill="#b71c1c" font-size="10">120Ω</text>
+
+</svg>
+</div>
+
+<div class="note note-ok" style="margin-top:6px">
+  <span class="note-icon">✅</span>
+  <div>
+    <strong>A0 GPIO17(TX) → ESP32-P4 GPIO45(FPC3-3 RX)</strong> &nbsp;|&nbsp;
+    <strong>A0 GPIO16(RX) ← ESP32-P4 GPIO46(FPC3-4 TX)</strong><br>
+    A1은 UWB 무선으로만 참여 — ESP32-P4와 직접 배선 없음.
+  </div>
+</div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     2. 하드웨어: JC1060P470C_I_W
+════════════════════════════════════════════ -->
+<h2>2. ESP32-P4 HMI 보드 (JC1060P470C_I_W)</h2>
+<div class="card">
+  <div class="two-col">
+    <div>
+      <h3>보드 사양</h3>
+      <table>
+        <tr><th>항목</th><th>내용</th></tr>
+        <tr><td>MCU</td><td class="gpio">ESP32-P4 (240 MHz dual-core)</td></tr>
+        <tr><td>디스플레이</td><td>7" IPS 1024×600 MIPI-DSI 2-lane</td></tr>
+        <tr><td>터치</td><td>GT911 Capacitive (I2C)</td></tr>
+        <tr><td>오디오</td><td>ES8311 코덱 (I2S)</td></tr>
+        <tr><td>Wi-Fi/BT</td><td>ESP32-C6 (esp32-hosted)</td></tr>
+        <tr><td>Flash</td><td>16 MB</td></tr>
+        <tr><td>PSRAM</td><td>고속 PSRAM (XIP)</td></tr>
+        <tr><td>GitHub</td><td><a href="https://github.com/cheops/JC1060P470C_I_W" target="_blank">cheops/JC1060P470C_I_W</a></td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>내부 GPIO 사용 현황 (변경 불가)</h3>
+      <table>
+        <tr><th>GPIO</th><th>기능</th><th>비고</th></tr>
+        <tr><td class="gpio">GPIO7/8</td><td>I2C SDA/SCL</td><td class="used">GT911 터치</td></tr>
+        <tr><td class="gpio">GPIO9~13</td><td>I2S</td><td class="used">ES8311 오디오</td></tr>
+        <tr><td class="gpio">GPIO14~19</td><td>SDIO</td><td class="used">ESP32-C6 WiFi</td></tr>
+        <tr><td class="gpio">GPIO20</td><td>GPIO OUT</td><td class="used">스피커 Enable</td></tr>
+        <tr><td class="gpio">GPIO21/22</td><td>Touch INT/RST</td><td class="used">GT911</td></tr>
+        <tr><td class="gpio">GPIO23</td><td>PWM</td><td class="used">백라이트</td></tr>
+        <tr><td class="gpio">GPIO27</td><td>GPIO OUT</td><td class="used">디스플레이 RST ⚠️</td></tr>
+        <tr><td class="gpio">GPIO54</td><td>GPIO</td><td class="used">ESP32-C6 RST</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     3. Expand IO 커넥터 핀 배열
+════════════════════════════════════════════ -->
+<h2>3. Expand IO 커넥터 핀 배열</h2>
+
+<div class="note note-warn">
+  <span class="note-icon">⚠️</span>
+  <span>GPIO26/27은 Expand IO에 없습니다. GPIO27은 디스플레이 RST로 사용 중 — CAN에 사용 금지.<br>
+  GPIO10/11은 I2S 오디오 코덱에 하드와이어드 — UART에 사용 금지.</span>
+</div>
+
+<div class="two-col">
+  <!-- FPC3 -->
+  <div class="card">
+    <h3>FPC3 (16핀) — Expand IO A</h3>
+    <table>
+      <tr><th>핀</th><th>GPIO</th><th>상태</th><th>할당</th></tr>
+      <tr><td class="pin-num">16</td><td>GND</td><td>—</td><td>GND</td></tr>
+      <tr><td class="pin-num">1</td><td>GND</td><td>—</td><td>GND (tied)</td></tr>
+      <tr><td class="pin-num">2</td><td>—</td><td>—</td><td>N/C</td></tr>
+      <tr><td class="pin-num">3</td><td class="gpio">GPIO45</td><td class="assigned">★ 할당</td><td class="assigned">UART1 RX ← A0 TX</td></tr>
+      <tr><td class="pin-num">4</td><td class="gpio">GPIO46</td><td class="assigned">★ 할당</td><td class="assigned">UART1 TX → A0 RX</td></tr>
+      <tr><td class="pin-num">5</td><td class="gpio">GPIO47</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">6</td><td class="gpio">GPIO48</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">7</td><td class="gpio">GPIO5</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">8</td><td class="gpio">GPIO4</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">9</td><td class="gpio">GPIO3</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">10</td><td class="gpio">GPIO2</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">11</td><td>I2C SCL</td><td>내부 I2C</td><td>RS_I2C_SCL1</td></tr>
+      <tr><td class="pin-num">12</td><td>I2C SDA</td><td>내부 I2C</td><td>RS_I2C_SDA1</td></tr>
+      <tr><td class="pin-num">13/14</td><td>VDDA</td><td>—</td><td>3.3V 전원</td></tr>
+      <tr><td class="pin-num">15</td><td>GND</td><td>—</td><td>GND</td></tr>
+    </table>
+  </div>
+
+  <!-- FPC4 -->
+  <div class="card">
+    <h3>FPC4 (16핀) — Expand IO B <span style="color:var(--purple)">[CAN 확장 보드]</span></h3>
+    <table>
+      <tr><th>핀</th><th>GPIO</th><th>상태</th><th>할당</th></tr>
+      <tr><td class="pin-num">16</td><td>GND</td><td>—</td><td>GND</td></tr>
+      <tr><td class="pin-num">1</td><td>GND</td><td>—</td><td>GND (tied)</td></tr>
+      <tr><td class="pin-num">2~5</td><td>—</td><td>N/C</td><td>미결선</td></tr>
+      <tr><td class="pin-num">6</td><td class="gpio">GPIO28</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">7</td><td class="gpio">GPIO29</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">8</td><td class="gpio">GPIO30</td><td class="avail">사용 가능</td><td>여분 (E-Stop 버튼 등)</td></tr>
+      <tr><td class="pin-num">9</td><td class="gpio">GPIO31</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">10</td><td class="gpio">GPIO32</td><td class="assigned">★ CAN TX</td><td class="assigned">TWAI TX → SN65HVD230 TXD</td></tr>
+      <tr><td class="pin-num">11</td><td class="gpio">GPIO33</td><td class="assigned">★ CAN RX</td><td class="assigned">TWAI RX ← SN65HVD230 RXD</td></tr>
+      <tr><td class="pin-num">12</td><td class="gpio">GPIO34</td><td class="avail">사용 가능</td><td>여분 GPIO</td></tr>
+      <tr><td class="pin-num">13/14</td><td>VDDA</td><td>—</td><td>3.3V 전원 (CAN IC VCC)</td></tr>
+      <tr><td class="pin-num">15</td><td>GND</td><td>—</td><td>GND</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     4. CAN 확장 보드 설계
+════════════════════════════════════════════ -->
+<h2>4. CAN 확장 보드 (FPC4 연결)</h2>
+
+<div class="two-col">
+  <div class="card">
+    <h3>회로 구성 (SN65HVD230 기준)</h3>
+    <pre><code><span class="cm">; FPC4 커넥터 핀 (ESP32-P4 측)</span>
+FPC4-10 (GPIO32)  ───────────────── TXD  ─┐
+FPC4-11 (GPIO33)  ───────────────── RXD  ─┤ SN65HVD230
+FPC4-13 (VDDA)   ──── 100nF ──GND   VCC ─┤
+FPC4-16 (GND)    ────────────────  GND ─┘
+
+                                  CANH ──── 120Ω ┐
+                                  CANL ──── 종단  ┘
+                                        (버스 양끝)
+
+<span class="cm">; RS 핀 (속도 선택)</span>
+SN65HVD230 RS ──── GND  <span class="cm">; 고속 모드 (500kbps)</span>
+
+<span class="cm">; 바이패스 캐패시터</span>
+VCC ~ GND : 100nF + 10µF
+</code></pre>
+
+    <div class="note note-info">
+      <span class="note-icon">ℹ️</span>
+      <span>SN65HVD230은 3.3V 동작으로 ESP32-P4와 직접 연결 가능. TJA1050 사용 시 5V 공급 + 레벨 쉬프터 필요.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>CAN 버스 토폴로지 (4WD)</h3>
+    <pre><code><span class="cm">──────────────────────────────────────────</span>
+  CAN 버스  (120Ω 종단 양끝)
+<span class="cm">──────────────────────────────────────────</span>
+    │              │
+  ESP32-P4       모터 컨트롤러
+  (Controller)   (FL+RL 좌측 / FR+RR 우측)
+  ID: 0x000      수신 ID: 0x100
+  ID: 0x100      수신 ID: 0x000
+
+<span class="cm">스키드 스티어링 (차동 조향)</span>
+  좌측 바퀴 (FL + RL) = left_speed
+  우측 바퀴 (FR + RR) = right_speed
+
+  left_speed  &gt; right_speed → 우회전
+  left_speed  &lt; right_speed → 좌회전
+  left_speed == right_speed → 직진/후진
+</code></pre>
+
+    <div class="note note-ok">
+      <span class="note-icon">✅</span>
+      <span>CAN 속도 : 500 kbps | 표준 프레임 (11-bit ID) | DLC=8</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     5. CAN 프레임 프로토콜
+════════════════════════════════════════════ -->
+<h2>5. CAN 프레임 프로토콜</h2>
+
+<div class="card">
+  <h3>ID 0x100 — 드라이브 커맨드 (Controller → Motor)</h3>
+  <div style="margin:12px 0;">
+    <span class="frame-byte fb-left">Byte 0<br>L_H</span>
+    <span class="frame-byte fb-left">Byte 1<br>L_L</span>
+    <span class="frame-byte fb-right">Byte 2<br>R_H</span>
+    <span class="frame-byte fb-right">Byte 3<br>R_L</span>
+    <span class="frame-byte fb-flag">Byte 4<br>Flags</span>
+    <span class="frame-byte fb-rsvd">Byte 5<br>0x00</span>
+    <span class="frame-byte fb-rsvd">Byte 6<br>0x00</span>
+    <span class="frame-byte fb-rsvd">Byte 7<br>0x00</span>
+  </div>
+  <table style="margin-top:10px">
+    <tr><th>필드</th><th>바이트</th><th>타입</th><th>범위</th><th>설명</th></tr>
+    <tr><td>left_speed</td><td>[0:1]</td><td>int16_t Big-Endian</td><td>−1000 ~ +1000</td><td>좌측 바퀴 속도 (+전진 / −후진)</td></tr>
+    <tr><td>right_speed</td><td>[2:3]</td><td>int16_t Big-Endian</td><td>−1000 ~ +1000</td><td>우측 바퀴 속도 (+전진 / −후진)</td></tr>
+    <tr><td>flags</td><td>[4]</td><td>uint8_t</td><td>0x00 ~ 0x03</td><td>bit0=활성화(1=RUN), bit1=브레이크</td></tr>
+    <tr><td>reserved</td><td>[5:7]</td><td>uint8_t</td><td>0x00</td><td>예약 (항상 0)</td></tr>
+  </table>
+
+  <h3 style="margin-top:20px">ID 0x000 — 비상정지 E-Stop</h3>
+  <div style="margin:12px 0;">
+    <span class="frame-byte fb-estop">Byte 0<br>0xFF</span>
+  </div>
+  <p style="font-size:12px;color:#607d8b;margin-top:6px">DLC=1 / 수신 즉시 전체 바퀴 정지 · 브레이크 적용</p>
+</div>
+
+<!-- ══════════════════════════════════════════
+     6. GPIO 핀 배정 요약
+════════════════════════════════════════════ -->
+<h2>6. GPIO 핀 배정 요약 (esp32p4_controller.ino)</h2>
+
+<div class="card">
+  <div class="note note-ok">
+    <span class="note-icon">✅</span>
+    <span>아래 핀은 JC1060P470C_I_W Expand IO에서 확인된 사용 가능한 핀입니다.</span>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>기능</th><th>GPIO</th><th>FPC 위치</th><th>방향</th><th>#define</th></tr>
+    <tr>
+      <td>UART1 RX (← A0 TX)</td>
+      <td class="gpio">GPIO45</td>
+      <td class="pin-num">FPC3 pin-3</td>
+      <td>입력</td>
+      <td><code>UART_A0_RX 45</code></td>
+    </tr>
+    <tr>
+      <td>UART1 TX (→ A0 RX)</td>
+      <td class="gpio">GPIO46</td>
+      <td class="pin-num">FPC3 pin-4</td>
+      <td>출력</td>
+      <td><code>UART_A0_TX 46</code></td>
+    </tr>
+    <tr style="background:#f3e5f5">
+      <td><strong>CAN TX (TWAI)</strong></td>
+      <td class="gpio"><strong>GPIO32</strong></td>
+      <td class="pin-num"><strong>FPC4 pin-6</strong></td>
+      <td>출력</td>
+      <td><code>CAN_TX_PIN 28</code></td>
+    </tr>
+    <tr style="background:#f3e5f5">
+      <td><strong>CAN RX (TWAI)</strong></td>
+      <td class="gpio"><strong>GPIO33</strong></td>
+      <td class="pin-num"><strong>FPC4 pin-7</strong></td>
+      <td>입력</td>
+      <td><code>CAN_RX_PIN 29</code></td>
+    </tr>
+  </table>
+</div>
+
+<!-- ══════════════════════════════════════════
+     7. UART 메시지 형식 (UWB → P4)
+════════════════════════════════════════════ -->
+<h2>7. UART 메시지 형식 (A0/시뮬레이터 보조 경로)</h2>
+
+<div class="card">
+  <h3>수신 형식</h3>
+  <pre><code><span class="cm">// 한 줄 (LF 종료)</span>
+<span class="str">"D,{dL},{dR},{mask}\n"</span>
+
+<span class="cm">// 예시</span>
+<span class="str">"D,123,145,3\n"</span>   <span class="cm">// A0 좌측=123cm, 우측=145cm, 두 앵커 모두 유효</span>
+
+dL   : 좌측 앵커 거리 (cm, 0~3000)
+dR   : 우측 앵커 거리 (cm, 0~3000)
+mask : 유효 앵커 비트마스크
+         bit0 = 1 → A0 (좌측) 데이터 유효
+         bit1 = 1 → A1 (우측) 데이터 유효
+         0x03 = 양쪽 모두 유효 → 정상 추종
+</code></pre>
+  <div class="note note-warn">
+    <span class="note-icon">⚠️</span>
+    <span>mask != 0x03 이면 비상정지 (E-Stop ID=0x000) 자동 발송. 2초 이상 수신 없어도 E-Stop.</span>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     8. Tag (리모트 컨트롤)
+════════════════════════════════════════════ -->
+<h2>8. Tag (리모트 컨트롤)</h2>
+
+<div class="card">
+  <h3>① 현행 버튼 데이터 흐름</h3>
+  <div style="display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px">
+    <div class="block block-tag" style="min-width:190px">
+      <strong>🏷 UWB Tag</strong><br>
+      6개 버튼 INPUT_PULLUP<br>
+      <small>20 ms 디바운스 · Active LOW</small><br>
+      <code>key_state[5:0]</code>
+    </div>
+    <div style="align-self:center;color:#1976d2;font-weight:bold;text-align:center">
+      ESP-NOW ch.1 →<br><code>EZRT</code> 20 bytes<br>
+      이벤트 즉시 + 75 ms 주기
+    </div>
+    <div class="block block-p4" style="min-width:155px">
+      <strong>📡 ESP32-C6</strong><br>
+      ESP-NOW 수신<br>
+      <small>MAC/RSSI 추가 릴레이</small>
+    </div>
+    <div style="align-self:center;color:#6a1b9a;font-weight:bold;text-align:center">
+      ESP-Hosted/SDIO →<br><code>EZRX</code><br>GPIO14~19
+    </div>
+    <div class="block block-p4" style="min-width:195px">
+      <strong>🖥 ESP32-P4</strong><br>
+      CRC·magic·version 검사<br>
+      에지 기반 버튼 처리<br>
+      <small><code>apply_remote_code()</code></small>
+    </div>
+    <div style="align-self:center;color:#c62828;font-weight:bold;text-align:center">
+      CAN 500 kbps →<br>GPIO32/33
+    </div>
+    <div class="block block-motor" style="min-width:120px"><strong>⚙ 4WD</strong><br>모터 제어기</div>
+  </div>
+  <div class="note note-warn" style="margin-top:16px">
+    <span class="note-icon">⚠️</span>
+    <span><strong>A0와 UART는 버튼 전달 경로에 포함되지 않는다.</strong> 현행 Tag 소스에는 <code>FUNC_COMMAND(0xE4)</code>가 없으며, UWB REPORT에도 버튼용 <code>ctrl_byte</code>를 추가하지 않는다.</span>
+  </div>
+</div>
+
+<div class="two-col">
+  <div class="card">
+    <h3>② Tag 버튼 GPIO와 key_state</h3>
+    <table>
+      <tr><th>bit</th><th>버튼</th><th>GPIO</th><th>P4 동작</th></tr>
+      <tr><td><code>0x01</code></td><td>전진</td><td class="gpio">GPIO13</td><td>수동 전진</td></tr>
+      <tr><td><code>0x02</code></td><td>후진</td><td class="gpio">GPIO25</td><td>수동 후진</td></tr>
+      <tr><td><code>0x04</code></td><td>좌</td><td class="gpio">GPIO26</td><td>좌 조향/회전</td></tr>
+      <tr><td><code>0x08</code></td><td>우</td><td class="gpio">GPIO21</td><td>우 조향/회전</td></tr>
+      <tr><td><code>0x10</code></td><td>FOLLOW</td><td class="gpio">GPIO33</td><td><code>g_follow_enabled</code> 토글</td></tr>
+      <tr><td><code>0x20</code></td><td>VACUUM</td><td class="gpio">GPIO14</td><td>흡입 모터 ON/OFF 토글</td></tr>
+    </table>
+    <p>방향 버튼은 동시에 눌러 대각 조향할 수 있다. FOLLOW와 VACUUM은 상승 에지에서 한 번만 토글되어, 75 ms 반복 패킷으로 재토글되지 않는다.</p>
+  </div>
+
+  <div class="card">
+    <h3>③ P4 상태 처리와 안전 동작</h3>
+    <table>
+      <tr><th>입력/조건</th><th>결과</th></tr>
+      <tr><td>FOLLOW 버튼 상승 에지</td><td>추종 ON/OFF 토글, 모터 명령은 먼저 0</td></tr>
+      <tr><td>방향 버튼 누름</td><td>추종 OFF, 수동 주행 및 좌·우 RPM 혼합</td></tr>
+      <tr><td>방향 버튼 해제</td><td><code>CMD_STOP</code>, 감속 램프로 정지</td></tr>
+      <tr><td>Tag/EZRT 300 ms 단절</td><td>수동 주행 정지; 재입력 전 방향키 해제 필요</td></tr>
+      <tr><td>추종 중 UWB 거리 손실</td><td>300 ms 유지 후 800 ms까지 감속, <code>S_NOSIG</code>; FOLLOW 자체는 armed 유지</td></tr>
+      <tr><td>E-STOP</td><td>Tag 버튼이 아니라 P4 GPIO/CAN/HMI의 별도 안전 경로</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>④ Tag 상태 LED 제어</h3>
+  <table>
+    <tr><th>LED</th><th>GPIO / 출력</th><th>켜짐(ON) 조건</th><th>꺼짐(OFF) 조건</th></tr>
+    <tr>
+      <td><strong>LED_Follow</strong></td>
+      <td class="gpio">GPIO22<br>Active HIGH</td>
+      <td>P4에서 받은 정상 <code>EZFS</code> 회신이 300 ms 이내이고, <code>flags bit0=1</code>인 경우</td>
+      <td>P4의 실제 추종 상태가 OFF이거나, 정상 상태 회신이 300 ms를 초과하여 끊긴 경우</td>
+    </tr>
+    <tr>
+      <td><strong>LED_UWB_FAIL</strong></td>
+      <td class="gpio">GPIO32<br>Active HIGH</td>
+      <td><code>valid_mask != 0x03</code>: A0(bit0) 또는 A1(bit1)의 거리가 0 이하이거나 마지막 거리 수신 후 300 ms를 초과한 경우</td>
+      <td><code>valid_mask == 0x03</code>: A0와 A1 거리가 모두 양수이고 각각 300 ms 이내에 갱신된 경우</td>
+    </tr>
+  </table>
+  <div class="note note-info" style="margin-top:14px">
+    <span class="note-icon">ℹ️</span>
+    <span><strong>BTN5(FOLLOW)는 Tag에서 추종 전환을 요청할 뿐이다.</strong> <code>LED_Follow</code>는 버튼을 누른 즉시 로컬에서 토글하지 않고, P4가 처리한 실제 <code>g_follow_enabled</code> 값을 양방향 ESP-NOW로 회신받아 표시한다. 따라서 P4의 HMI·수동 조작·안전 로직으로 상태가 바뀌어도 LED가 실제 상태를 따라간다.</span>
+  </div>
+  <ul>
+    <li>두 LED 모두 점멸 없이 상태에 따라 연속 점등/소등한다.</li>
+    <li>부팅 직후에는 <code>LED_Follow=OFF</code>, A0/A1 유효 거리가 모두 확보될 때까지 <code>LED_UWB_FAIL=ON</code>이다.</li>
+    <li>잘못된 크기·magic·CRC의 <code>EZFS</code> 패킷은 상태 수신 시각을 갱신하지 않으므로, 300 ms 후 <code>LED_Follow</code>가 안전하게 꺼진다.</li>
+    <li>배선은 <code>GPIO → 전류 제한 저항 → LED → GND</code>이며 HIGH일 때 켜진다.</li>
+  </ul>
+  <pre><code>LED_Follow   = (EZFS 정상 수신 후 300 ms 이내) &amp;&amp; (flags &amp; 0x01);
+LED_UWB_FAIL = (current_valid_mask(now) != 0x03);</code></pre>
+</div>
+
+<div class="card">
+  <h3>⑤ 실제 패킷 및 FOLLOW 상태 회신</h3>
+  <table>
+    <tr><th>방향</th><th>식별자</th><th>크기</th><th>주요 필드</th></tr>
+    <tr><td>Tag → C6 → P4</td><td><code>EZRT / EZRX</code></td><td>20-byte Tag 패킷<br>+ C6 MAC/RSSI 래퍼</td><td>sequence, A0/A1 거리, ADC0/1, CRC16, version, tag_id, valid_mask, key_state</td></tr>
+    <tr><td>P4 → C6 → Tag</td><td><code>EZTX / EZFS</code></td><td>9 bytes</td><td>sequence, flags bit0=<code>g_follow_enabled</code>, CRC16</td></tr>
+  </table>
+  <p>Tag의 <code>LED_Follow(GPIO22)</code>는 P4가 회신한 실제 추종 상태가 ON이고 회신이 300 ms 이내일 때만 켜진다.</p>
+</div>
+
+<div class="card">
+  <h3>⑥ 최종 양방향 전달 구조체 명세</h3>
+  <div class="note note-info" style="margin-bottom:14px">
+    <span class="note-icon">ℹ️</span>
+    <span>모든 다중 바이트 정수는 ESP32 계열의 native <strong>Little Endian</strong>이며 구조체는 <code>__attribute__((packed))</code>로 패딩 없이 전송한다. CRC는 <code>CRC-16/CCITT</code>(초기값 <code>0xFFFF</code>, polynomial <code>0x1021</code>)이고, 계산할 때 구조체의 <code>crc16</code> 필드를 0으로 만든 뒤 <strong>구조체 전체 바이트</strong>를 계산한다.</span>
+  </div>
+
+  <h4 style="margin:12px 0 8px">Tag → C6 → P4: TagRemotePacket / EZRT</h4>
+  <pre><code>struct __attribute__((packed)) TagRemotePacket {
+    uint32_t magic;            // 0x455A5254 ("EZRT")
+    uint16_t sequence;         // 패킷마다 +1
+    int16_t  distance_a0_cm;   // A0 거리 [cm]
+    int16_t  distance_a1_cm;   // A1 거리 [cm]
+    uint16_t adc0_raw;         // Tag GPIO35, 12-bit ADC raw
+    uint16_t adc1_raw;         // Tag GPIO36, 12-bit ADC raw
+    uint16_t crc16;            // 이 필드를 0으로 두고 전체 20-byte CRC
+    uint8_t  version;          // 현재 1
+    uint8_t  tag_id;           // 현재 TAG_ID
+    uint8_t  valid_mask;       // bit0=A0, bit1=A1; 둘 다 정상=0x03
+    uint8_t  key_state;        // bit0~5 버튼 상태, 눌림=1
+}; // 정확히 20 bytes</code></pre>
+  <table>
+    <tr><th>Offset</th><th>크기</th><th>필드</th><th>현재 의미</th></tr>
+    <tr><td>0</td><td>4</td><td><code>magic</code></td><td><code>0x455A5254</code>; 메모리/무선 바이트 <code>54 52 5A 45</code></td></tr>
+    <tr><td>4</td><td>2</td><td><code>sequence</code></td><td>Tag 송신 순번</td></tr>
+    <tr><td>6</td><td>2</td><td><code>distance_a0_cm</code></td><td>A0 거리, signed cm</td></tr>
+    <tr><td>8</td><td>2</td><td><code>distance_a1_cm</code></td><td>A1 거리, signed cm</td></tr>
+    <tr><td>10</td><td>2</td><td><code>adc0_raw</code></td><td>GPIO35 ADC</td></tr>
+    <tr><td>12</td><td>2</td><td><code>adc1_raw</code></td><td>GPIO36 ADC</td></tr>
+    <tr><td>14</td><td>2</td><td><code>crc16</code></td><td>20 bytes 전체 CRC</td></tr>
+    <tr><td>16</td><td>1</td><td><code>version</code></td><td><code>1</code></td></tr>
+    <tr><td>17</td><td>1</td><td><code>tag_id</code></td><td>Tag 식별자</td></tr>
+    <tr><td>18</td><td>1</td><td><code>valid_mask</code></td><td><code>0x01=A0</code>, <code>0x02=A1</code></td></tr>
+    <tr><td>19</td><td>1</td><td><code>key_state</code></td><td><code>0x01 전진, 0x02 후진, 0x04 좌, 0x08 우, 0x10 FOLLOW, 0x20 VACUUM</code></td></tr>
+  </table>
+  <p><strong>송신 조건:</strong> 버튼 상태가 20 ms 동안 안정되면 즉시 한 번 전송하고, 이와 별개로 75 ms마다 최신 거리·ADC·버튼 상태를 전송한다. ESP-NOW는 Wi-Fi channel 1, broadcast, 암호화 없음이다.</p>
+
+  <h4 style="margin:18px 0 8px">C6 → P4: ESP-Hosted EZRX 래퍼</h4>
+  <pre><code>struct __attribute__((packed)) RelayFrame {
+    uint8_t source_mac[6];      // ESP-NOW 송신 Tag MAC
+    int8_t  rssi;               // C6에서 측정한 수신 RSSI [dBm]
+    TagRemotePacket packet;     // 위의 20-byte 원본 그대로
+}; // 정확히 27 bytes
+
+ESP-Hosted custom message ID = 0x455A5258 ("EZRX")</code></pre>
+  <p>C6는 20-byte 패킷의 길이와 EZRT magic만 확인한 뒤 MAC/RSSI를 붙인다. 최종 magic, version, valid-mask, key-mask, CRC 검증은 P4의 <code>SweeperEspNow::receiveCallback()</code>에서 수행한다.</p>
+
+  <h4 style="margin:18px 0 8px">P4 → C6 → Tag: FollowStatusPacket / EZFS</h4>
+  <pre><code>struct __attribute__((packed)) FollowStatusPacket {
+    uint32_t magic;       // 0x455A4653 ("EZFS")
+    uint16_t sequence;    // P4 상태 송신마다 +1
+    uint8_t  flags;       // bit0 = 실제 g_follow_enabled
+    uint16_t crc16;       // 이 필드를 0으로 두고 전체 9-byte CRC
+}; // 정확히 9 bytes
+
+ESP-Hosted P4→C6 message ID = 0x455A5458 ("EZTX")</code></pre>
+  <table>
+    <tr><th>Offset</th><th>크기</th><th>필드</th><th>현재 의미</th></tr>
+    <tr><td>0</td><td>4</td><td><code>magic</code></td><td><code>0x455A4653</code>; 메모리/무선 바이트 <code>53 46 5A 45</code></td></tr>
+    <tr><td>4</td><td>2</td><td><code>sequence</code></td><td>P4 상태 패킷 순번</td></tr>
+    <tr><td>6</td><td>1</td><td><code>flags</code></td><td>bit0=1 FOLLOW enabled, bit1~7 예약</td></tr>
+    <tr><td>7</td><td>2</td><td><code>crc16</code></td><td>9 bytes 전체 CRC</td></tr>
+  </table>
+  <p>P4가 약 100 ms마다 실제 <code>g_follow_enabled</code>를 EZTX로 C6에 전달하고, C6는 수신한 9 bytes를 변경하지 않고 ESP-NOW broadcast한다. Tag는 magic·길이·CRC를 검사하며, 정상 패킷이 300 ms 동안 없으면 통신 안전 처리로 <code>LED_Follow</code>를 OFF한다.</p>
+
+  <h4 style="margin:18px 0 8px">규격 변경 시 함께 수정할 파일</h4>
+  <table>
+    <tr><th>역할</th><th>파일</th></tr>
+    <tr><td>Tag 구조체·CRC·송수신</td><td><code>tag_target/tag_target.ino</code></td></tr>
+    <tr><td>P4 구조체·검증·상태 송신</td><td><code>esp32p4_controller/main/espnow/sweeper_espnow.h/.cpp</code></td></tr>
+    <tr><td>C6 길이·message ID·양방향 릴레이</td><td><code>esp32p4_controller/main/espnow/c6_relay/ez_espnow_relay.c</code></td></tr>
+    <tr><td>C6 재빌드·P4 내장 이미지 갱신</td><td><code>esp32p4_controller/tools/build_c6_relay.ps1</code> 실행 후 <code>C6_RELAY_IMAGE_VERSION</code> 증가</td></tr>
+  </table>
+</div>
+
+<!-- 아래 내용은 초기 UWB-command 설계안 보존용이며 현행 구현에서는 표시하지 않는다. -->
+<div style="display:none">
+
+<!-- 8-A. 통신 방식 선택 -->
+<div class="card">
+<h3>① 통신 방식 비교 — 왜 UWB COMMAND 프레임인가</h3>
+<table>
+  <tr><th>방식</th><th>지연</th><th>범위</th><th>전력</th><th>추가 HW</th><th>결론</th></tr>
+  <tr>
+    <td><strong>UWB COMMAND 프레임 ★</strong></td>
+    <td class="avail">&lt; 5 ms</td>
+    <td class="avail">~50 m</td>
+    <td class="avail">DW3000 전용</td>
+    <td class="avail">없음</td>
+    <td class="assigned">권장 ✅</td>
+  </tr>
+  <tr>
+    <td>BLE (ESP32 내장)</td>
+    <td>10~100 ms</td>
+    <td>~10 m</td>
+    <td>추가 소모</td>
+    <td>없음</td>
+    <td>복잡, 전력 ↑</td>
+  </tr>
+  <tr>
+    <td>ESP-NOW (2.4GHz)</td>
+    <td>&lt; 3 ms</td>
+    <td>~200 m</td>
+    <td>WiFi 사용</td>
+    <td>없음</td>
+    <td>전력 소모 큼</td>
+  </tr>
+  <tr>
+    <td>LoRa / 기타 RF</td>
+    <td>수십 ms</td>
+    <td>km</td>
+    <td>추가 소모</td>
+    <td>RF 모듈 필요</td>
+    <td>과설계</td>
+  </tr>
+</table>
+<div class="note note-info" style="margin-top:10px">
+  <span class="note-icon">ℹ️</span>
+  <div>
+    기존 DW3000 UWB 채널에 <strong>새 프레임 타입(FUNC_COMMAND = 0xE4)</strong>을 추가합니다.<br>
+    버튼·거리·ADC는 Tag의 EZRT 패킷으로 ESP-NOW 송신 → C6 릴레이 → ESP-Hosted/SDIO로 ESP32-P4에 전달한다.
+  </div>
+</div>
+</div>
+
+<!-- 8-B. 전체 데이터 흐름 추가 -->
+<div class="card">
+<h3>② 버튼 데이터 흐름</h3>
+<div style="overflow-x:auto">
+<svg viewBox="0 0 820 170" xmlns="http://www.w3.org/2000/svg" style="min-width:660px;width:100%;font-family:'Segoe UI',Arial,sans-serif;font-size:12px">
+
+  <!-- Tag with buttons -->
+  <rect x="10" y="20" width="160" height="130" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="90" y="40" text-anchor="middle" font-weight="bold" fill="#0d47a1">🏷 UWB Tag</text>
+  <text x="90" y="54" text-anchor="middle" fill="#1565c0" font-size="11">(배터리 구동)</text>
+
+  <!-- Buttons -->
+  <rect x="22" y="65"  width="60" height="20" rx="4" fill="#1976d2"/>
+  <text x="52" y="79" text-anchor="middle" fill="#fff" font-size="10" font-weight="bold">FOLLOW</text>
+  <rect x="88" y="65"  width="60" height="20" rx="4" fill="#c62828"/>
+  <text x="118" y="79" text-anchor="middle" fill="#fff" font-size="10" font-weight="bold">E-STOP</text>
+  <rect x="22" y="91"  width="28" height="20" rx="4" fill="#37474f"/>
+  <text x="36" y="105" text-anchor="middle" fill="#fff" font-size="10">▲</text>
+  <rect x="54" y="91"  width="28" height="20" rx="4" fill="#37474f"/>
+  <text x="68" y="105" text-anchor="middle" fill="#fff" font-size="10">▼</text>
+  <rect x="86" y="91"  width="28" height="20" rx="4" fill="#37474f"/>
+  <text x="100" y="105" text-anchor="middle" fill="#fff" font-size="10">◀</text>
+  <rect x="118" y="91" width="28" height="20" rx="4" fill="#37474f"/>
+  <text x="132" y="105" text-anchor="middle" fill="#fff" font-size="10">▶</text>
+
+  <text x="90" y="130" text-anchor="middle" fill="#546e7a" font-size="10">ESP32 GPIO 인터럽트</text>
+  <text x="90" y="143" text-anchor="middle" fill="#546e7a" font-size="10">DW3000 즉시 송신</text>
+
+  <!-- UWB CMD arrow -->
+  <line x1="170" y1="85" x2="268" y2="85" stroke="#7e57c2" stroke-width="2.5"/>
+  <polygon points="268,85 258,80 258,90" fill="#7e57c2"/>
+  <text x="219" y="76" text-anchor="middle" fill="#7e57c2" font-weight="bold" font-size="11">UWB</text>
+  <text x="219" y="88" text-anchor="middle" fill="#7e57c2" font-size="10">FUNC_COMMAND</text>
+  <text x="219" y="100" text-anchor="middle" fill="#7e57c2" font-size="10">0xE4</text>
+
+  <!-- UWB REPORT (existing) -->
+  <line x1="170" y1="115" x2="268" y2="115" stroke="#7e57c2" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <polygon points="268,115 258,110 258,120" fill="#7e57c2"/>
+  <text x="219" y="127" text-anchor="middle" fill="#9575cd" font-size="10">REPORT (기존)</text>
+  <text x="219" y="138" text-anchor="middle" fill="#9575cd" font-size="10">+ctrl_byte 확장</text>
+
+  <!-- A0 -->
+  <rect x="270" y="20" width="150" height="130" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="345" y="40" text-anchor="middle" font-weight="bold" fill="#1b5e20">📡 앵커 A0</text>
+  <text x="345" y="55" text-anchor="middle" fill="#2e7d32" font-size="11">Master</text>
+  <rect x="290" y="65" width="110" height="20" rx="3" fill="#c8e6c9" stroke="#388e3c"/>
+  <text x="345" y="79" text-anchor="middle" fill="#1b5e20" font-size="10">FUNC_COMMAND 수신</text>
+  <rect x="290" y="91" width="110" height="20" rx="3" fill="#c8e6c9" stroke="#388e3c"/>
+  <text x="345" y="105" text-anchor="middle" fill="#1b5e20" font-size="10">FUNC_REPORT 수신</text>
+  <text x="345" y="128" text-anchor="middle" fill="#546e7a" font-size="10">handle_command() 추가</text>
+  <text x="345" y="141" text-anchor="middle" fill="#546e7a" font-size="10">필요 (펌웨어 수정)</text>
+
+  <!-- UART arrow -->
+  <line x1="420" y1="80" x2="518" y2="80" stroke="#e65100" stroke-width="2.5"/>
+  <polygon points="518,80 508,75 508,85" fill="#e65100"/>
+  <text x="469" y="72" text-anchor="middle" fill="#e65100" font-weight="bold" font-size="11">UART</text>
+  <text x="469" y="84" text-anchor="middle" fill="#e65100" font-size="10">"C,cmd,param\n"</text>
+
+  <line x1="420" y1="110" x2="518" y2="110" stroke="#e65100" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <polygon points="518,110 508,105 508,115" fill="#e65100"/>
+  <text x="469" y="124" text-anchor="middle" fill="#e65100" font-size="10">"D,dL,dR,mask\n" (기존)</text>
+
+  <!-- ESP32-P4 -->
+  <rect x="520" y="20" width="170" height="130" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="605" y="40" text-anchor="middle" font-weight="bold" fill="#bf360c">🖥 ESP32-P4</text>
+  <rect x="538" y="55" width="134" height="20" rx="3" fill="#ffe0b2" stroke="#f57c00"/>
+  <text x="605" y="69" text-anchor="middle" fill="#bf360c" font-size="10" font-weight="bold">STATE: IDLE</text>
+  <rect x="538" y="80" width="134" height="20" rx="3" fill="#c8e6c9" stroke="#388e3c"/>
+  <text x="605" y="94" text-anchor="middle" fill="#1b5e20" font-size="10" font-weight="bold">STATE: FOLLOW ★</text>
+  <rect x="538" y="105" width="134" height="20" rx="3" fill="#e3f2fd" stroke="#1976d2"/>
+  <text x="605" y="119" text-anchor="middle" fill="#0d47a1" font-size="10" font-weight="bold">STATE: MANUAL</text>
+  <rect x="538" y="130" width="134" height="14" rx="3" fill="#ffcdd2" stroke="#c62828"/>
+  <text x="605" y="141" text-anchor="middle" fill="#b71c1c" font-size="10" font-weight="bold">STATE: E-STOP</text>
+
+  <!-- CAN output -->
+  <line x1="690" y1="95" x2="750" y2="95" stroke="#c62828" stroke-width="2.5"/>
+  <polygon points="750,95 740,90 740,100" fill="#c62828"/>
+  <text x="720" y="86" text-anchor="middle" fill="#c62828" font-weight="bold" font-size="11">CAN</text>
+  <rect x="752" y="75" width="60" height="40" rx="6" fill="#fce4ec" stroke="#c62828" stroke-width="1.5"/>
+  <text x="782" y="91" text-anchor="middle" fill="#b71c1c" font-size="10" font-weight="bold">4WD</text>
+  <text x="782" y="105" text-anchor="middle" fill="#b71c1c" font-size="10">Motor</text>
+</svg>
+</div>
+</div>
+
+<!-- 8-C. 버튼 레이아웃 -->
+<div class="two-col">
+<div class="card">
+  <h3>③ 버튼 레이아웃 (6버튼 권장)</h3>
+  <table>
+    <tr><th>버튼</th><th>GPIO</th><th>기능</th><th>COMMAND</th></tr>
+    <tr>
+      <td style="background:#e3f2fd"><strong>FOLLOW</strong></td>
+      <td class="gpio">GPIO34</td>
+      <td>추종 모드 ON/OFF 토글</td>
+      <td><code>0x01 / 0x02</code></td>
+    </tr>
+    <tr>
+      <td style="background:#fce4ec"><strong>E-STOP</strong></td>
+      <td class="gpio">GPIO35</td>
+      <td>비상정지 (모든 상태에서 즉시)</td>
+      <td><code>0x03</code></td>
+    </tr>
+    <tr>
+      <td><strong>▲ FWD</strong></td>
+      <td class="gpio">GPIO36</td>
+      <td>수동 전진 (hold)</td>
+      <td><code>0x04, param=0x01</code></td>
+    </tr>
+    <tr>
+      <td><strong>▼ BWD</strong></td>
+      <td class="gpio">GPIO39</td>
+      <td>수동 후진 (hold)</td>
+      <td><code>0x04, param=0x02</code></td>
+    </tr>
+    <tr>
+      <td><strong>◀ LEFT</strong></td>
+      <td class="gpio">GPIO32</td>
+      <td>수동 좌회전 (hold) / 추종중 속도↓</td>
+      <td><code>0x04, param=0x04</code></td>
+    </tr>
+    <tr>
+      <td><strong>▶ RIGHT</strong></td>
+      <td class="gpio">GPIO33</td>
+      <td>수동 우회전 (hold) / 추종중 속도↑</td>
+      <td><code>0x04, param=0x08</code></td>
+    </tr>
+  </table>
+  <div class="note note-info" style="margin-top:10px">
+    <span class="note-icon">ℹ️</span>
+    <span>버튼 해제 시 COMMAND 0x05 (MANUAL_STOP) 송신 → 즉시 정지.</span>
+  </div>
+</div>
+
+<div class="card">
+  <h3>④ Tag 하드웨어 (배터리 구동)</h3>
+  <table>
+    <tr><th>항목</th><th>내용</th></tr>
+    <tr><td>MCU</td><td>Makerfabs ESP32 UWB DW3000 (기존)</td></tr>
+    <tr><td>전원</td><td>18650 LiPo 3.7V × 1셀</td></tr>
+    <tr><td>충전 IC</td><td>TP4056 (USB-C 충전)</td></tr>
+    <tr><td>DC-DC</td><td>ME6211 / AMS1117 3.3V LDO</td></tr>
+    <tr><td>버튼</td><td>택트 스위치 × 6 + 10kΩ 풀업</td></tr>
+    <tr><td>LED</td><td>상태 표시 LED × 2 (모드/배터리)</td></tr>
+    <tr><td>절전</td><td>ESP32 Light Sleep (TDMA 빈 슬롯)</td></tr>
+    <tr><td>배터리 수명</td><td>약 8~12시간 (추정)</td></tr>
+  </table>
+  <div class="note note-warn" style="margin-top:10px">
+    <span class="note-icon">⚠️</span>
+    <span>GPIO36/39는 ESP32에서 입력 전용 (output 불가). 버튼 입력으로만 사용.</span>
+  </div>
+</div>
+</div>
+
+<!-- 8-D. COMMAND 프레임 -->
+<div class="card">
+<h3>⑤ 새 UWB 프레임: FUNC_COMMAND (0xE4)</h3>
+<div class="two-col">
+<div>
+<pre><code><span class="cm">// tag_target.ino 에 추가할 프레임 정의</span>
+<span class="kw">#define</span> FUNC_COMMAND   <span class="num">0xE4</span>
+<span class="kw">#define</span> CMD_FOLLOW_START  <span class="num">0x01</span>
+<span class="kw">#define</span> CMD_FOLLOW_STOP   <span class="num">0x02</span>
+<span class="kw">#define</span> CMD_ESTOP         <span class="num">0x03</span>
+<span class="kw">#define</span> CMD_MANUAL_DRIVE  <span class="num">0x04</span>  <span class="cm">// param=방향 비트맵</span>
+<span class="kw">#define</span> CMD_MANUAL_STOP   <span class="num">0x05</span>  <span class="cm">// 버튼 해제</span>
+<span class="kw">#define</span> CMD_SPD_UP        <span class="num">0x06</span>
+<span class="kw">#define</span> CMD_SPD_DOWN      <span class="num">0x07</span>
+
+<span class="cm">// CMD_MANUAL_DRIVE param 비트맵</span>
+<span class="kw">#define</span> PARAM_FWD   <span class="num">0x01</span>
+<span class="kw">#define</span> PARAM_BWD   <span class="num">0x02</span>
+<span class="kw">#define</span> PARAM_LEFT  <span class="num">0x04</span>
+<span class="kw">#define</span> PARAM_RIGHT <span class="num">0x08</span>
+<span class="cm">// 예: 전진+우회전 = 0x01 | 0x08 = 0x09</span>
+
+<span class="cm">// 프레임 버퍼 (14 바이트)</span>
+<span class="kw">static</span> uint8_t tx_cmd_msg[] = {
+    <span class="num">0x41</span>, <span class="num">0x88</span>, <span class="num">0</span>,          <span class="cm">// FC, SEQ</span>
+    <span class="num">0</span>, <span class="num">0</span>, <span class="num">0xFF</span>, <span class="num">0xFF</span>, <span class="num">0</span>, <span class="num">0</span>, <span class="cm">// PAN, DST=브로드캐스트, SRC=TAG</span>
+    FUNC_COMMAND,              <span class="cm">// [9]  함수코드</span>
+    <span class="num">0</span>,                         <span class="cm">// [10] cmd_byte</span>
+    <span class="num">0</span>,                         <span class="cm">// [11] param_byte</span>
+    <span class="num">0</span>, <span class="num">0</span>                       <span class="cm">// [12-13] reserved</span>
+};
+<span class="kw">#define</span> CMD_BYTE_IDX   <span class="num">10</span>
+<span class="kw">#define</span> PARAM_BYTE_IDX <span class="num">11</span>
+</code></pre>
+</div>
+<div>
+<pre><code><span class="cm">// 버튼 ISR → 송신 함수 (tag_target.ino)</span>
+<span class="kw">void</span> send_command(uint8_t cmd, uint8_t param) {
+    tx_cmd_msg[CMD_BYTE_IDX]   = cmd;
+    tx_cmd_msg[PARAM_BYTE_IDX] = param;
+    tx_cmd_msg[<span class="num">2</span>]              = sequence_number++;
+    dwt_write32bitreg(SYS_STATUS_ID,
+        SYS_STATUS_TXFRS_BIT_MASK);
+    dwt_writetxdata(<span class="kw">sizeof</span>(tx_cmd_msg), tx_cmd_msg, <span class="num">0</span>);
+    dwt_writetxfctrl(<span class="kw">sizeof</span>(tx_cmd_msg), <span class="num">0</span>, <span class="num">0</span>);
+    dwt_starttx(DWT_START_TX_IMMEDIATE);
+    <span class="cm">// TX 완료 대기 (타임아웃 10ms)</span>
+    uint32_t t = millis();
+    <span class="kw">while</span> (!(dwt_read32bitreg(SYS_STATUS_ID) &
+             SYS_STATUS_TXFRS_BIT_MASK)) {
+        <span class="kw">if</span> (millis() - t > <span class="num">10</span>) <span class="kw">break</span>;
+    }
+    dwt_write32bitreg(SYS_STATUS_ID,
+        SYS_STATUS_TXFRS_BIT_MASK);
+}
+
+<span class="cm">// 버튼 처리 예시 (loop() 안에서 폴링)</span>
+<span class="kw">void</span> check_buttons() {
+    <span class="kw">static bool</span> manual_held = <span class="kw">false</span>;
+    uint8_t dir = <span class="num">0</span>;
+    <span class="kw">if</span> (!digitalRead(BTN_FWD))   dir |= PARAM_FWD;
+    <span class="kw">if</span> (!digitalRead(BTN_BWD))   dir |= PARAM_BWD;
+    <span class="kw">if</span> (!digitalRead(BTN_LEFT))  dir |= PARAM_LEFT;
+    <span class="kw">if</span> (!digitalRead(BTN_RIGHT)) dir |= PARAM_RIGHT;
+
+    <span class="kw">if</span> (dir) {
+        send_command(CMD_MANUAL_DRIVE, dir);
+        manual_held = <span class="kw">true</span>;
+    } <span class="kw">else if</span> (manual_held) {
+        send_command(CMD_MANUAL_STOP, <span class="num">0</span>);
+        manual_held = <span class="kw">false</span>;
+    }
+}
+</code></pre>
+</div>
+</div>
+</div>
+
+<!-- 8-E. REPORT 프레임 확장 -->
+<div class="card">
+<h3>⑥ REPORT 프레임 확장 (+ctrl_byte)</h3>
+<div class="two-col">
+<div>
+  <p style="margin-bottom:10px;font-size:13px">기존 15바이트 → <strong>16바이트</strong>로 확장 (Byte[15] = ctrl_byte)</p>
+  <div style="margin:10px 0">
+    <span class="frame-byte fb-rsvd" style="width:48px">B0~9<br>헤더</span>
+    <span class="frame-byte fb-flag">B10<br>mask</span>
+    <span class="frame-byte fb-left">B11~12<br>d_A0</span>
+    <span class="frame-byte fb-right">B13~14<br>d_A1</span>
+    <span class="frame-byte fb-estop" style="border-color:#7b1fa2;background:#f3e5f5;color:#4a148c">B15<br>ctrl</span>
+  </div>
+  <table style="margin-top:10px">
+    <tr><th>ctrl_byte 비트</th><th>의미</th></tr>
+    <tr><td><code>bit0</code></td><td>현재 추종 모드 ON (1) / OFF (0)</td></tr>
+    <tr><td><code>bit1</code></td><td>수동 모드 중 (1)</td></tr>
+    <tr><td><code>bit2</code></td><td>배터리 부족 경고 (1)</td></tr>
+    <tr><td><code>bit3~7</code></td><td>예약</td></tr>
+  </table>
+</div>
+<div>
+<pre><code><span class="cm">// anchor_robot.ino: handle_report() 수정</span>
+<span class="kw">static void</span> handle_report(uint16_t data_len) {
+    <span class="kw">if</span> (data_len < REPORT_RANGE_IDX + MAX_ANCHORS * <span class="num">2</span>)
+        <span class="kw">return</span>;
+
+    uint8_t report_mask = rx_buffer[REPORT_MASK_IDX];
+    int16_t d_left  = (int16_t)read_u16_le(
+        &rx_buffer[REPORT_RANGE_IDX]);
+    int16_t d_right = (int16_t)read_u16_le(
+        &rx_buffer[REPORT_RANGE_IDX + <span class="num">2</span>]);
+
+    <span class="cm">// ★ 추가: ctrl_byte (없으면 0)</span>
+    uint8_t ctrl = (data_len >= <span class="num">16</span>)
+        ? rx_buffer[<span class="num">15</span>] : <span class="num">0</span>;
+
+    <span class="cm">// 기존 UART (거리 데이터)</span>
+    Serial2.printf(<span class="str">"D,%d,%d,%d\n"</span>,
+        d_left, d_right, (int)report_mask);
+}
+
+<span class="cm">// anchor_robot.ino: handle_command() 추가</span>
+<span class="kw">static void</span> handle_command(uint16_t data_len) {
+    <span class="kw">if</span> (data_len < <span class="num">12</span>) <span class="kw">return</span>;
+    uint8_t cmd   = rx_buffer[<span class="num">10</span>];
+    uint8_t param = rx_buffer[<span class="num">11</span>];
+    <span class="cm">// ESP32-P4로 전달</span>
+    Serial2.printf(<span class="str">"C,%d,%d\n"</span>, (int)cmd, (int)param);
+}
+</code></pre>
+</div>
+</div>
+</div>
+
+<!-- 8-F. UART 프로토콜 확장 -->
+<div class="card">
+<h3>⑦ UART 프로토콜 확장 (A0 → ESP32-P4)</h3>
+<table>
+  <tr><th>형식</th><th>예시</th><th>트리거</th><th>처리</th></tr>
+  <tr>
+    <td><code>"D,{dL},{dR},{mask}\n"</code></td>
+    <td><code>D,123,145,3</code></td>
+    <td>매 TWR 완료 (~1.4s)</td>
+    <td>거리 → 추종 속도 계산</td>
+  </tr>
+  <tr style="background:#f3e5f5">
+    <td><code><strong>"C,{cmd},{param}\n"</strong></code></td>
+    <td><code>C,4,1</code> (수동전진)</td>
+    <td>버튼 누름 즉시</td>
+    <td>모드/속도 즉시 전환</td>
+  </tr>
+</table>
+
+<pre style="margin-top:12px"><code><span class="cm">// esp32p4_controller.ino: parse_uart_line() 확장</span>
+<span class="kw">static bool</span> parse_uart_line(<span class="kw">const char</span> *line) {
+    <span class="kw">if</span> (line[<span class="num">0</span>] == <span class="str">'D'</span> && line[<span class="num">1</span>] == <span class="str">','</span>) {
+        <span class="cm">// 기존 거리 데이터</span>
+        int dL, dR, mask;
+        <span class="kw">if</span> (sscanf(line + <span class="num">2</span>, <span class="str">"%d,%d,%d"</span>, &dL, &dR, &mask) != <span class="num">3</span>)
+            <span class="kw">return false</span>;
+        g_d_left  = constrain(dL, <span class="num">0</span>, <span class="num">3000</span>);
+        g_d_right = constrain(dR, <span class="num">0</span>, <span class="num">3000</span>);
+        g_mask    = mask & <span class="num">0xFF</span>;
+        <span class="kw">return true</span>;
+    }
+    <span class="kw">if</span> (line[<span class="num">0</span>] == <span class="str">'C'</span> && line[<span class="num">1</span>] == <span class="str">','</span>) {  <span class="cm">// ★ 추가</span>
+        int cmd, param;
+        <span class="kw">if</span> (sscanf(line + <span class="num">2</span>, <span class="str">"%d,%d"</span>, &cmd, &param) != <span class="num">2</span>)
+            <span class="kw">return false</span>;
+        process_command((uint8_t)cmd, (uint8_t)param);
+        <span class="kw">return true</span>;
+    }
+    <span class="kw">return false</span>;
+}
+</code></pre>
+</div>
+
+<!-- 8-G. ESP32-P4 상태 머신 -->
+<div class="card">
+<h3>⑧ ESP32-P4 제어 상태 머신</h3>
+<div style="overflow-x:auto">
+<svg viewBox="0 0 820 260" xmlns="http://www.w3.org/2000/svg" style="min-width:660px;width:100%;font-family:'Segoe UI',Arial,sans-serif;font-size:11px">
+
+  <!-- IDLE -->
+  <ellipse cx="130" cy="130" rx="95" ry="42" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="130" y="126" text-anchor="middle" font-weight="bold" fill="#bf360c">STATE_IDLE</text>
+  <text x="130" y="141" text-anchor="middle" fill="#e65100" font-size="10">CAN 전송 없음 / 정지</text>
+
+  <!-- FOLLOW -->
+  <ellipse cx="410" cy="60" rx="100" ry="42" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="410" y="55" text-anchor="middle" font-weight="bold" fill="#1b5e20">STATE_FOLLOW</text>
+  <text x="410" y="70" text-anchor="middle" fill="#2e7d32" font-size="10">UWB 거리 기반 자동 추종</text>
+  <text x="410" y="82" text-anchor="middle" fill="#546e7a" font-size="10">CAN 0x100 주기 송신</text>
+
+  <!-- MANUAL -->
+  <ellipse cx="410" cy="195" rx="100" ry="42" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="410" y="190" text-anchor="middle" font-weight="bold" fill="#0d47a1">STATE_MANUAL</text>
+  <text x="410" y="205" text-anchor="middle" fill="#1565c0" font-size="10">버튼 방향으로 고정 속도</text>
+  <text x="410" y="218" text-anchor="middle" fill="#546e7a" font-size="10">버튼 해제(C,5,0) → 즉시 정지</text>
+
+  <!-- ESTOP -->
+  <ellipse cx="690" cy="130" rx="100" ry="42" fill="#fce4ec" stroke="#c62828" stroke-width="2.5"/>
+  <text x="690" y="125" text-anchor="middle" font-weight="bold" fill="#b71c1c">STATE_ESTOP</text>
+  <text x="690" y="140" text-anchor="middle" fill="#c62828" font-size="10">CAN E-Stop(0x000) 반복</text>
+  <text x="690" y="153" text-anchor="middle" fill="#546e7a" font-size="10">FOLLOW 버튼으로 해제</text>
+
+  <!-- IDLE → FOLLOW -->
+  <path d="M225,105 Q310,60 308,62" stroke="#388e3c" stroke-width="1.8" fill="none"/>
+  <polygon points="308,62 297,58 301,68" fill="#388e3c"/>
+  <text x="258" y="72" fill="#388e3c" font-size="10">C,1,0 (FOLLOW_START)</text>
+
+  <!-- FOLLOW → IDLE -->
+  <path d="M310,80 Q225,110 228,115" stroke="#f57c00" stroke-width="1.8" fill="none"/>
+  <polygon points="228,115 236,106 238,116" fill="#f57c00"/>
+  <text x="248" y="108" fill="#e65100" font-size="10">C,2,0 (FOLLOW_STOP)</text>
+
+  <!-- IDLE → MANUAL -->
+  <path d="M225,150 Q310,190 308,192" stroke="#1976d2" stroke-width="1.8" fill="none"/>
+  <polygon points="308,192 298,186 301,196" fill="#1976d2"/>
+  <text x="248" y="185" fill="#1565c0" font-size="10">C,4,x (MANUAL_DRIVE)</text>
+
+  <!-- MANUAL → IDLE -->
+  <path d="M310,208 Q225,175 228,163" stroke="#f57c00" stroke-width="1.8" fill="none"/>
+  <polygon points="228,163 234,172 239,163" fill="#f57c00"/>
+  <text x="248" y="220" fill="#e65100" font-size="10">C,5,0 (MANUAL_STOP)</text>
+
+  <!-- ANY → ESTOP -->
+  <path d="M510,60 Q620,80 588,100" stroke="#c62828" stroke-width="2" fill="none" stroke-dasharray="5,3"/>
+  <polygon points="588,100 578,94 582,104" fill="#c62828"/>
+  <text x="575" y="70" fill="#c62828" font-size="10">C,3,0</text>
+
+  <path d="M130,172 Q130,230 590,152" stroke="#c62828" stroke-width="2" fill="none" stroke-dasharray="5,3"/>
+  <polygon points="590,152 578,147 582,157" fill="#c62828"/>
+
+  <path d="M410,237 Q550,270 590,165" stroke="#c62828" stroke-width="2" fill="none" stroke-dasharray="5,3"/>
+  <polygon points="590,165 578,160 582,170" fill="#c62828"/>
+  <text x="480" y="252" fill="#c62828" font-size="10">C,3,0 (E-STOP) — 모든 상태에서</text>
+
+  <!-- ESTOP → IDLE -->
+  <path d="M590,115 Q450,50 228,115" stroke="#f57c00" stroke-width="1.8" fill="none"/>
+  <polygon points="228,115 237,106 239,116" fill="#f57c00"/>
+  <text x="400" y="30" fill="#e65100" font-size="10">C,1,0 (FOLLOW 버튼으로 해제 → IDLE)</text>
+
+</svg>
+</div>
+
+<pre style="margin-top:14px"><code><span class="cm">// esp32p4_controller.ino 에 추가</span>
+<span class="kw">typedef enum</span> { STATE_IDLE, STATE_FOLLOW, STATE_MANUAL, STATE_ESTOP } ctrl_state_t;
+<span class="kw">static</span> ctrl_state_t g_state = STATE_IDLE;
+
+<span class="kw">static void</span> process_command(uint8_t cmd, uint8_t param) {
+    <span class="kw">switch</span> (cmd) {
+    <span class="kw">case</span> <span class="num">0x01</span>: <span class="cm">// FOLLOW_START</span>
+        <span class="kw">if</span> (g_state != STATE_ESTOP) g_state = STATE_FOLLOW;
+        <span class="kw">break</span>;
+    <span class="kw">case</span> <span class="num">0x02</span>: <span class="cm">// FOLLOW_STOP</span>
+        <span class="kw">if</span> (g_state == STATE_FOLLOW) { g_state = STATE_IDLE; send_drive_cmd(<span class="num">0</span>,<span class="num">0</span>,<span class="kw">false</span>); }
+        <span class="kw">break</span>;
+    <span class="kw">case</span> <span class="num">0x03</span>: <span class="cm">// E-STOP</span>
+        g_state = STATE_ESTOP; send_estop(); <span class="kw">break</span>;
+    <span class="kw">case</span> <span class="num">0x04</span>: <span class="cm">// MANUAL_DRIVE</span>
+        <span class="kw">if</span> (g_state == STATE_ESTOP) <span class="kw">break</span>;
+        g_state = STATE_MANUAL;
+        { int16_t l = <span class="num">0</span>, r = <span class="num">0</span>;
+          int16_t spd = <span class="num">600</span>;
+          <span class="kw">if</span> (param & <span class="num">0x01</span>) { l =  spd; r =  spd; }  <span class="cm">// FWD</span>
+          <span class="kw">if</span> (param & <span class="num">0x02</span>) { l = -spd; r = -spd; }  <span class="cm">// BWD</span>
+          <span class="kw">if</span> (param & <span class="num">0x04</span>) { l -= spd/<span class="num">2</span>; r += spd/<span class="num">2</span>; } <span class="cm">// LEFT</span>
+          <span class="kw">if</span> (param & <span class="num">0x08</span>) { l += spd/<span class="num">2</span>; r -= spd/<span class="num">2</span>; } <span class="cm">// RIGHT</span>
+          send_drive_cmd(constrain(l,-<span class="num">1000</span>,<span class="num">1000</span>),
+                         constrain(r,-<span class="num">1000</span>,<span class="num">1000</span>), <span class="kw">true</span>); }
+        <span class="kw">break</span>;
+    <span class="kw">case</span> <span class="num">0x05</span>: <span class="cm">// MANUAL_STOP</span>
+        <span class="kw">if</span> (g_state == STATE_MANUAL) { g_state = STATE_IDLE; send_drive_cmd(<span class="num">0</span>,<span class="num">0</span>,<span class="kw">false</span>); }
+        <span class="kw">break</span>;
+    }
+}
+
+<span class="cm">// calc_and_drive() 맨 앞에 STATE 체크 추가</span>
+<span class="kw">static void</span> calc_and_drive() {
+    <span class="kw">if</span> (g_state != STATE_FOLLOW) <span class="kw">return</span>; <span class="cm">// ★ 추종 모드일 때만 실행</span>
+    <span class="cm">// ... 기존 코드 ...</span>
+}
+</code></pre>
+</div>
+
+<!-- 8-H. 배터리 전력 예산 -->
+<div class="card">
+<h3>⑨ 배터리 전력 예산 (18650 · 2500 mAh)</h3>
+<table>
+  <tr><th>구성 요소</th><th>전류 (mA)</th><th>동작 시간 비율</th><th>평균 (mA)</th></tr>
+  <tr><td>ESP32 Active (WiFi OFF)</td><td>40</td><td>100%</td><td>40</td></tr>
+  <tr><td>DW3000 TX (COMMAND 송신)</td><td>85</td><td>~1% (간헐)</td><td>0.9</td></tr>
+  <tr><td>DW3000 RX (Beacon 대기)</td><td>60</td><td>~15%</td><td>9</td></tr>
+  <tr><td>DW3000 Sleep</td><td>1</td><td>~84%</td><td>0.8</td></tr>
+  <tr><td>LED × 2</td><td>10</td><td>50%</td><td>5</td></tr>
+  <tr style="background:#e8f5e9;font-weight:700"><td>합계</td><td>—</td><td>—</td><td>≈ 56 mA</td></tr>
+  <tr style="background:#e8f5e9;font-weight:700"><td colspan="3">예상 배터리 수명 (2500mAh ÷ 56mA)</td><td>≈ 44시간</td></tr>
+</table>
+<div class="note note-ok" style="margin-top:10px">
+  <span class="note-icon">✅</span>
+  <span>ESP32 Light Sleep 적용 시 Active 전류를 ~10mA로 줄일 수 있어 수명 대폭 향상 가능.</span>
+</div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     9. 추종 주행 알고리즘
+════════════════════════════════════════════ -->
+</div>
+
+<h2>9. 추종 주행 알고리즘</h2>
+
+<div class="card">
+  <div class="two-col">
+    <div>
+      <h3>① 기본 UWB 추종 제어</h3>
+      <table>
+        <tr><th>조건</th><th>동작</th></tr>
+        <tr><td>A0/A1 모두 유효</td><td>각 거리 Kalman 필터 → 원 교차 기하로 목표 거리·각도 계산</td></tr>
+        <tr><td>목표거리 ≤ 정지거리</td><td>설정된 감속시간으로 좌·우 RPM을 0까지 감소, <code>S_NEAR</code></td></tr>
+        <tr><td>목표거리 &gt; 정지거리</td><td>최대속도·근접속도·감속시간 설정으로 접근 속도 계산</td></tr>
+        <tr><td>초기 또는 근접 큰 각도</td><td>25° 이상에서 제자리 정렬, 10° 이하에서 전진 복귀</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>② UWB 손실 기본 처리</h3>
+      <table>
+        <tr><th>경과시간</th><th>LiDAR 대상 없음</th></tr>
+        <tr><td>0~300 ms</td><td>마지막 정상 기하와 명령을 짧게 유지</td></tr>
+        <tr><td>300~800 ms</td><td>좌·우 명령을 선형 감속</td></tr>
+        <tr><td>800 ms 초과</td><td>RPM 0, <code>S_NOSIG</code>; FOLLOW armed 상태는 유지</td></tr>
+        <tr><td>Tag/ESP-NOW 300 ms 단절</td><td>LiDAR 보정과 무관하게 즉시 안전 정지</td></tr>
+      </table>
+      <p>단순히 LOST 시간을 늘리지 않는다. LiDAR에서 UWB와 연결된 대상이 확인된 경우에만 아래의 제한된 브리지 동작을 허용한다.</p>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>③ UWB 기반 LiDAR 사람 대상 잠금</h3>
+  <p>LD06의 360° 스캔은 10° 단위 36개 섹터로 정리된다. <strong>가장 가까운 점을 사람으로 사용하지 않고</strong>, A0/A1이 모두 정상일 때 계산된 UWB 목표 위치 주변에서만 LiDAR 군집을 찾는다.</p>
+  <table>
+    <tr><th>단계</th><th>현재 구현 기준</th><th>의미</th></tr>
+    <tr><td>UWB seed</td><td>A0/A1 정상, 유지값이 아닌 새 기하, UWB age ≤ 300 ms</td><td>사람 식별 기준은 항상 UWB에서 시작</td></tr>
+    <tr><td>후보 gate</td><td>UWB 각도 ±15°, UWB 환산거리 ±80 cm</td><td>주변 벽·의자·다른 사람 오인 억제</td></tr>
+    <tr><td>군집 조건</td><td>중심 섹터와 인접 ±1 섹터 중 최소 2점, 점간 거리차 ≤ 500 mm</td><td>단일 반사점은 대상에서 제외</td></tr>
+    <tr><td>신뢰도</td><td>센서설정의 「라이다 최소신뢰도」 이상</td><td>기존 LD06 품질 설정을 그대로 사용</td></tr>
+    <tr><td>잠금 확정</td><td>정상 UWB와 연속 2회 일치</td><td>한 프레임 오검출로 잠그지 않음</td></tr>
+    <tr><td>좌표 보정</td><td>UWB Tag와 LiDAR 인체 표면 간 거리차 −20~+80 cm, 각도차 ±15°를 EWMA로 학습</td><td>LiDAR가 옷 표면을 보고 UWB가 Tag 위치를 재는 차이를 보상</td></tr>
+  </table>
+  <div class="note note-warn" style="margin-top:14px">
+    <span class="note-icon">⚠️</span>
+    <span>UWB가 손실된 동안에는 새로운 LiDAR 대상을 선택하지 않는다. 반드시 손실 직전에 UWB로 식별해 둔 군집만 계속 추적한다.</span>
+  </div>
+</div>
+
+<div class="card">
+  <h3>④ LiDAR 브리지 추종과 안전 제한</h3>
+  <table>
+    <tr><th>항목</th><th>현재 값</th><th>처리</th></tr>
+    <tr><td>시작 조건</td><td>UWB 완전거리 age &gt; 300 ms</td><td>정상 UWB 대신 잠긴 LiDAR 대상의 보정 거리·각도를 제어기에 입력</td></tr>
+    <tr><td>추적 gate</td><td>이전 대상 각도 ±20°, 보정거리 ±60 cm</td><td>잠긴 대상의 연속성만 확인하며 재탐색하지 않음</td></tr>
+    <tr><td>LiDAR freshness</td><td>마지막 군집 갱신 ≤ 250 ms</td><td>LD06 데이터가 멈추면 즉시 브리지 불허</td></tr>
+    <tr><td>최대 브리지 시간</td><td>마지막 정상 UWB seed 후 1000 ms</td><td>장시간 LiDAR 단독 주행 금지</td></tr>
+    <tr><td>속도 제한</td><td>모터 최대 RPM의 40%</td><td>정상 추종보다 저속으로만 이동</td></tr>
+    <tr><td>회전 제한</td><td>좌·우 바퀴 명령 부호가 반대이면 RPM 0</td><td>UWB 없이 제자리 회전 금지</td></tr>
+    <tr><td>Tag 링크 단절</td><td>ESP-NOW age &gt; 300 ms</td><td>LiDAR 잠금이 있어도 즉시 정지</td></tr>
+    <tr><td>시간/품질 초과</td><td>어느 안전 조건이든 불충족</td><td><code>S_NOSIG</code>, RPM 0, FOLLOW armed 유지</td></tr>
+  </table>
+  <pre><code>UWB 정상 ──(LiDAR 연속 2회 일치)──▶ UWB + LiDAR 대상 잠금
+   │
+   ├─ UWB age ≤ 300 ms ───────────▶ UWB 제어
+   ├─ 300 ms &lt; age ≤ 1000 ms ────▶ LiDAR 브리지, 속도 40%, 제자리 회전 금지
+   └─ 대상 age &gt; 250 ms 또는 1000 ms 초과 ─▶ S_NOSIG / 정지</code></pre>
+</div>
+
+<div class="card">
+  <h3>⑤ 기존 LiDAR 장애물 경로와의 분리</h3>
+  <p><code>lidar_nearest_mm</code>은 기존 전방 장애물 및 기동 보조 차단에 계속 사용한다. 새 <code>lidar_target_*</code> 필드는 UWB로 식별한 사람 군집 전용이다. 따라서 최근접 장애물을 사람으로 오인해 따라가는 구조가 아니며, 장애물 안전 판단과 사람 추종 보정은 독립적으로 유지된다.</p>
+  <table>
+    <tr><th>데이터</th><th>용도</th></tr>
+    <tr><td><code>lidar_nearest_mm / angle</code></td><td>최근접 장애물 표시와 안전 차단</td></tr>
+    <tr><td><code>lidar_target_locked</code></td><td>UWB로 식별된 사람 군집 잠금 여부</td></tr>
+    <tr><td><code>lidar_target_distance_mm / angle</code></td><td>Tag 위치 차이를 보정한 임시 추종 위치</td></tr>
+    <tr><td><code>lidar_bridge_active</code></td><td>현재 모터 명령이 LiDAR 브리지 위치를 사용하는지 표시</td></tr>
+  </table>
+  <p>LCD LiDAR 영역에는 잠긴 대상 위치에 작은 사람 모양 마커를 표시한다. 상단 중앙에는 <code>PERSON  거리 cm  각도 deg</code>를 표시하며, 정상 UWB 연관 상태는 녹색, UWB LOST로 LiDAR 브리지 제어 중일 때는 주황색, 대상이 없을 때는 회색 <code>--</code>로 표시한다.</p>
+  <p>진단 로그에는 <code>LIDAR_TARGET=LOCK|NONE</code>과 <code>bridge=0|1</code>이 추가되어 현장 시험 시 잠금 및 브리지 진입 여부를 확인할 수 있다.</p>
+</div>
+
+<!-- ══════════════════════════════════════════
+     10. 빌드 / 플래시 방법
+════════════════════════════════════════════ -->
+<h2>10. 빌드 및 플래시</h2>
+
+<div class="card">
+  <pre><code><span class="cm">// Arduino IDE 설정</span>
+Board    : ESP32P4 Dev Module
+CPU Freq : 360 MHz
+Flash    : 16MB  QIO
+PSRAM    : OPI PSRAM
+Upload   : USB_SERIAL_JTAG (또는 UART0)
+
+<span class="cm">// 필요 라이브러리 / 드라이버</span>
+driver/twai.h  (ESP-IDF 내장, Arduino ESP32 포함)
+
+<span class="cm">// CAN 종단 저항 확인</span>
+버스 양 끝 (Controller 측 + Motor 측) 각 120Ω 장착
+버스 중간 노드에는 종단 저항 불필요
+</code></pre>
+</div>
+
+<!-- ══════════════════════════════════════════
+     11. 변경 이력
+════════════════════════════════════════════ -->
+<h2>11. 변경 이력</h2>
+
+<div class="card">
+  <table>
+    <tr><th>날짜</th><th>버전</th><th>내용</th></tr>
+    <tr>
+      <td>2026-10-05</td><td>LiDAR bridge</td>
+      <td>사람 뒤쪽 UWB 음영에 대응하기 위해 UWB seed 기반 LiDAR 군집 잠금, 최대 1초 저속 브리지 추종, freshness·속도·제자리 회전 안전 제한 및 진단 로그를 추가.</td>
+    </tr>
+    <tr>
+      <td>2026-07-11</td><td>1.0</td>
+      <td>
+        초기 작성<br>
+        · CAN 핀 변경: GPIO26/27 → <strong>GPIO32/33 (FPC4-10/11)</strong> (GPIO27=디스플레이 RST 충돌 해결)<br>
+        · UART 핀 변경: GPIO10/11 → <strong>GPIO45/46 (FPC3)</strong> (I2S 오디오 충돌 해결)<br>
+        · CAN 확장 보드 FPC4 연결 방식 확정
+      </td>
+    </tr>
+    <tr>
+      <td>2026-07-11</td><td>1.1</td>
+      <td>
+        Tag 버튼 확장 설계 추가 (섹션 8)<br>
+        · UWB <strong>FUNC_COMMAND (0xE4)</strong> 새 프레임 정의<br>
+        · 6버튼 레이아웃 (FOLLOW / E-STOP / ▲▼◀▶)<br>
+        · UART 프로토콜 확장: <code>"C,cmd,param\n"</code> 추가<br>
+        · ESP32-P4 <strong>4-상태 머신</strong> (IDLE/FOLLOW/MANUAL/ESTOP)<br>
+        · 배터리 18650 전력 예산 (≈44시간)
+      </td>
+    </tr>
+  </table>
+</div>
+
+</main>
+
+<footer>
+  UWB 4WD 로봇 추종 시스템 · 영천브레인 / 이지(Ez)컴퍼니 · 2026
+</footer>
+
+</body>
+</html>

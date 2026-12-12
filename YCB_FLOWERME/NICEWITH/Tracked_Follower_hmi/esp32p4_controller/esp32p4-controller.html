@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ESP32-P4 Controller · Makerfabs DW3000 UWB 연동 설계</title>
+  <style>
+    :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#c9d1d9;--muted:#8b949e;--blue:#58a6ff;--green:#3fb950;--yellow:#d29922;--red:#f85149}
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,"Malgun Gothic",sans-serif}
+    main{max-width:1180px;margin:auto;padding:38px 24px 72px} h1{font-size:30px;margin:0 0 8px;color:#fff} h2{margin:42px 0 14px;color:#fff;font-size:21px;border-bottom:1px solid var(--line);padding-bottom:8px}
+    h3{color:#fff;font-size:16px;margin:0 0 8px}.sub{color:var(--muted);margin:0 0 28px}.badge{display:inline-block;border:1px solid #238636;background:#12351f;color:#7ee787;border-radius:20px;padding:3px 12px;font-weight:700;margin-right:8px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}.recommended{border-color:#238636;box-shadow:0 0 0 1px #238636 inset}
+    .arch{overflow:auto;background:#090c10;border:1px solid var(--line);border-radius:10px;padding:22px}.flow{display:flex;align-items:center;justify-content:center;gap:12px;min-width:900px}.node{min-width:170px;padding:14px;border:1px solid var(--blue);border-radius:8px;background:#111923;text-align:center}.node.green{border-color:var(--green)}.node.yellow{border-color:var(--yellow)}.arrow{color:var(--muted);font-weight:800;white-space:nowrap}.small{font-size:12px;color:var(--muted)}
+    table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:#fff;background:#1d242d}code{color:#79c0ff;background:#111820;border-radius:4px;padding:2px 5px}pre{white-space:pre-wrap;background:#090c10;border:1px solid var(--line);border-radius:8px;padding:15px;color:#e6edf3}
+    .yes{color:#7ee787;font-weight:700}.no{color:#ff7b72;font-weight:700}.warn{border-left:4px solid var(--yellow);padding:12px 15px;background:#231c0e}.decision{font-size:17px;border-left:5px solid var(--green);padding:16px 18px;background:#102218;margin:18px 0}.footer{margin-top:40px;color:var(--muted);font-size:13px}a{color:var(--blue)}ul,ol{padding-left:22px}
+  </style>
+</head>
+<body><main>
+  <span class="badge">Ez-추종</span>
+  <span class="badge">권장 설계</span><span class="badge">UART 분리형</span>
+  <h1>ESP32-P4 Controller ↔ Makerfabs ESP32 UWB DW3000</h1>
+  <p class="sub">청소차 추종용 UWB 거리 측정 시스템의 역할 분리, 배선, 통신 규격 및 Anchor/Tag 펌웨어 구성안</p>
+
+  <div class="decision"><strong>결론:</strong> Makerfabs 모듈 내부 ESP32가 DW3000을 직접 제어하고, ESP32-P4는 완성된 거리 결과만 UART로 받는다. Anchor와 Tag 펌웨어는 ESP32-P4 프로젝트와 분리한다.</div>
+
+  <h2>1. 권장 전체 구조</h2>
+  <div class="arch"><div class="flow">
+    <div class="node green"><b>이동 Tag</b><br><span class="small">Makerfabs ESP32 + DW3000<br>별도 Tag 펌웨어</span></div>
+    <div class="arrow">⇄ UWB<br>Ch 5 또는 9</div>
+    <div class="node yellow"><b>차량 Anchor A0</b><br><span class="small">Master/거리 집계<br>별도 Anchor 펌웨어</span></div>
+    <div class="arrow">⇄ UWB 동기화</div>
+    <div class="node yellow"><b>차량 Anchor A1</b><br><span class="small">보조 Anchor<br>좌/우 baseline</span></div>
+    <div class="arrow">A0 → P4<br>UART</div>
+    <div class="node"><b>ESP32-P4</b><br><span class="small">UI · 주행 · CAN · LiDAR<br>거리/각도 계산 및 안전정지</span></div>
+  </div></div>
+  <p>A0를 차량측 UWB 게이트웨이로 정해 A0/A1의 거리와 품질을 한 프레임으로 ESP32-P4에 보낸다. Makerfabs 공식 다중 Anchor 예제도 Master Anchor가 네트워크 시간과 Tag 스케줄을 조정하는 구조를 사용한다.</p>
+
+  <h2>2. 왜 ESP32-P4가 DW3000을 직접 제어하지 않는가</h2>
+  <div class="grid">
+    <div class="card recommended"><h3>모듈 ESP32가 DW3000 제어 — 권장</h3><ul><li>Makerfabs 보드의 기존 SPI 배선과 예제 재사용</li><li>UWB IRQ와 정밀 타이밍을 UI/LVGL 부하에서 분리</li><li>ESP32-P4 재부팅과 관계없이 UWB 계층 시험 가능</li><li>Anchor/Tag 역할을 동일 하드웨어 펌웨어로 관리</li></ul></div>
+    <div class="card"><h3>ESP32-P4가 DW3000 직접 제어 — 비권장</h3><ul><li>Makerfabs 온보드 ESP32와 DW3000 SPI 연결을 우회해야 함</li><li>SPI, IRQ, RESET, WAKEUP 핀을 별도로 인출해야 함</li><li>기존 Arduino 중심 DW3000 라이브러리를 ESP-IDF/P4로 이식해야 함</li><li>LVGL·Ethernet·LiDAR 태스크와 UWB 타이밍이 결합됨</li></ul></div>
+  </div>
+  <p class="warn">ESP32-P4 직결은 DW3000 단독 모듈을 새 PCB에 설계할 때만 검토한다. Makerfabs ESP32 UWB 완제품을 사용할 때는 온보드 ESP32를 UWB 전용 프로세서로 활용하는 편이 합리적이다.</p>
+
+  <h2>3. 프로젝트 분리</h2>
+  <pre>UWB-DW3000/
+├─ esp32p4_controller/       # 현재 프로젝트: HMI, 주행, LiDAR, CAN, MQTT
+├─ uwb_anchor/               # Makerfabs ESP32: A0/A1 Anchor 펌웨어
+│  ├─ platformio.ini 또는 Arduino sketch
+│  └─ src/
+├─ uwb_tag/                  # Makerfabs ESP32: 이동 Tag 펌웨어
+│  ├─ platformio.ini 또는 Arduino sketch
+│  └─ src/
+└─ docs/
+   └─ uwb-interface.md       # 공통 UART 프로토콜/ID/채널 규격</pre>
+  <p>Anchor/Tag는 보드 종류와 빌드 도구가 ESP32-P4 ESP-IDF 프로젝트와 다르므로 별도 빌드 대상으로 둔다. 단, UART 메시지 정의는 양쪽 프로젝트가 공유할 수 있도록 하나의 문서 또는 공통 헤더로 관리한다.</p>
+
+  <h2>4. ESP32-P4 ↔ Anchor A0 물리 인터페이스</h2>
+  <table><thead><tr><th>신호</th><th>ESP32-P4</th><th>Makerfabs A0</th><th>설명</th></tr></thead><tbody>
+    <tr><td>거리 데이터</td><td>GPIO45 / UART1 RX</td><td>ESP32 TX</td><td>A0가 측정 결과를 P4로 송신</td></tr>
+    <tr><td>명령/설정</td><td>GPIO46 / UART1 TX</td><td>ESP32 RX</td><td>선택 사항: 시작, 정지, 설정, 상태 요청</td></tr>
+    <tr><td>기준 전위</td><td>GND</td><td>GND</td><td>반드시 공통 접지</td></tr>
+    <tr><td>논리 레벨</td><td colspan="2">3.3V UART</td><td>RS-232 전압을 직접 연결하지 않음</td></tr>
+  </tbody></table>
+  <p><strong>초기 권장 속도:</strong> <code>115200 8-N-1</code>. 케이블이 길거나 모터 노이즈가 큰 환경에서는 UART 배선을 짧게 하고 GND를 함께 배치한다. 차량 내부 장거리 배선이라면 TTL UART 대신 RS-485 트랜시버를 추가한다.</p>
+
+  <h2>5. 통신 프로토콜 단계</h2>
+  <h3>Phase 1 — 현재 코드와 즉시 호환되는 ASCII</h3>
+  <pre>D,{left_cm},{right_cm},{valid_mask}\n
+예: D,123,127,3\n
+mask bit0=A0 거리 유효, bit1=A1 거리 유효</pre>
+  <p>현재 <code>SweeperUart</code>가 이 형식을 이미 파싱한다. 초기 Anchor 펌웨어 검증에 가장 빠르다. A0는 A0/A1의 최신 측정 시각을 검사한 뒤 둘 다 신선할 때만 mask를 설정해야 한다.</p>
+  <h3>Phase 2 — 제품용 바이너리 프레임</h3>
+  <table><thead><tr><th>필드</th><th>크기</th><th>내용</th></tr></thead><tbody>
+    <tr><td>SOF</td><td>2</td><td><code>0xAA 0x55</code></td></tr><tr><td>Version / Type / Length</td><td>3</td><td>프로토콜 버전, 메시지 종류, payload 길이</td></tr>
+    <tr><td>Sequence / timestamp</td><td>6</td><td>누락 검출 및 측정 시각</td></tr><tr><td>A0/A1 record</td><td>각 8</td><td>ID, distance_mm, RSSI, quality, flags</td></tr>
+    <tr><td>CRC-16</td><td>2</td><td>프레임 오류 검출</td></tr>
+  </tbody></table>
+  <p>제품 단계에서는 cm보다 <code>distance_mm</code>, 유효 비트 외에 RSSI/품질/측정 나이를 전달한다. ESP32-P4는 데이터가 오래됐거나 두 Anchor 시각 차이가 큰 경우 주행에 사용하지 않는다.</p>
+
+  <h2>6. 각 장치의 책임</h2>
+  <table><thead><tr><th>장치</th><th>담당</th><th>담당하지 않음</th></tr></thead><tbody>
+    <tr><td>Tag</td><td>Tag ID, ranging 응답, 배터리/상태</td><td>차량 주행 판단</td></tr>
+    <tr><td>Anchor A1</td><td>보조 거리 측정, Master 동기화 참여</td><td>ESP32-P4 UI 제어</td></tr>
+    <tr><td>Anchor A0</td><td>Master 스케줄, A0/A1 결과 집계, UART 출력</td><td>모터/CAN 직접 제어</td></tr>
+    <tr><td>ESP32-P4</td><td>거리→각도 계산, 필터, UI, 추종, LiDAR 융합, E-STOP</td><td>DW3000 레지스터/IRQ 직접 처리</td></tr>
+  </tbody></table>
+
+  <h2>7. 안전 및 검증 기준</h2>
+  <ol><li>A0/A1 개별 거리와 quality를 정지 상태에서 검증한다.</li><li>두 Anchor의 물리적 baseline을 설정값과 일치시킨다.</li><li>UART sequence 누락, CRC 오류, 측정 age를 기록한다.</li><li>UWB timeout은 주행 기준 200~500ms 범위에서 시험 후 결정한다. 현재 2초는 이동 장비 안전정지에는 길다.</li><li>LiDAR 장애물 정지는 UWB 추종과 독립된 최우선 안전 조건으로 둔다.</li><li>UWB 손실 시 마지막 거리로 계속 주행하지 않고 즉시 감속/정지한다.</li></ol>
+
+  <h2>8. 구현 순서</h2>
+  <div class="decision"><strong>제작 순서:</strong> TAG0 → A0 단독 거리시험 → A0와 ESP32-P4 UART 연결 → A1 추가 → 2-Anchor 위치 계산. 처음부터 세 대를 동시에 디버깅하지 않는다.</div>
+  <table><thead><tr><th>단계</th><th>만들 장치/작업</th><th>통과 조건</th></tr></thead><tbody>
+    <tr><td>0</td><td><b>역할과 ID 고정</b><br>TAG0=추종 대상, A0=차량 좌측 Master/게이트웨이, A1=차량 우측 보조 Anchor</td><td>모든 펌웨어가 같은 UWB 채널, 네트워크 ID, Master ID를 사용</td></tr>
+    <tr><td>1</td><td><b>TAG0 펌웨어 작성</b><br>Makerfabs multi-tag 예제를 최소 기능으로 시작</td><td>부팅 로그에 Tag ID가 나오고 UWB 송수신 상태가 정상</td></tr>
+    <tr><td>2</td><td><b>A0 펌웨어 작성</b><br>처음에는 공식 one Anchor + one Tag 예제로 TAG0와 1:1 시험. P4에는 아직 연결하지 않음</td><td>A0 USB 시리얼에서 실제 줄자 거리와 비슷한 TAG0 거리가 연속 출력</td></tr>
+    <tr><td>3</td><td><b>A0 ↔ ESP32-P4 UART 연결</b><br>A0가 <code>D,d0,0,1\n</code> 송신</td><td>P4 GPIO45에서 프레임 수신, mask=1, timeout/재연결 시험 통과</td></tr>
+    <tr><td>4</td><td><b>A1 펌웨어 추가</b><br>A0를 Master, A1을 보조 Anchor로 구성. 먼저 PC/USB 로그만 사용</td><td>A0 로그 한 곳에서 TAG0-A0와 TAG0-A1 두 거리가 모두 보임</td></tr>
+    <tr><td>5</td><td><b>A0 집계 프레임 완성</b><br><code>D,{A0_cm},{A1_cm},3\n</code>를 P4로 송신</td><td>P4 UI에 좌/우 거리와 방향이 표시되고 한쪽 손실 시 mask가 정확히 변경</td></tr>
+    <tr><td>6</td><td><b>기구·보정</b><br>A0/A1 간 baseline 측정, 안테나 지연과 거리 offset 보정</td><td>정면/좌/우의 알려진 위치에서 거리와 계산 각도가 허용 오차 이내</td></tr>
+    <tr><td>7</td><td><b>제품화</b><br>binary frame, sequence, timestamp, quality, CRC, watchdog 추가</td><td>차폐·이동·재부팅·전원노이즈 시험과 LiDAR 독립 안전정지 통과</td></tr>
+  </tbody></table>
+
+  <h3 style="margin-top:22px">현재 회로도에 적용</h3>
+  <pre>ESP32-P4 controller          Makerfabs A0 (Master)
+VCC5V                  ────  5V input
+GND                    ────  GND
+GPIO45 (UART1 RX)      ←────  A0 ESP32 TX
+GPIO46 (UART1 TX)      ────→  A0 ESP32 RX   # 명령이 필요할 때만
+
+A1: 별도 5V/GND 전원 사용, P4 UART에는 연결하지 않음
+TAG0: 이동 대상에 장착, 별도 전원 사용</pre>
+  <p class="warn">회로도의 <code>ANCHOR_MASTER1</code> 커넥터에는 A0만 연결한다. UART는 반드시 TX→RX로 교차 연결하고 3.3V 논리 레벨 및 공통 GND를 사용한다. A0/A1을 동시에 P4 UART에 병렬 연결하면 두 TX 출력이 충돌하므로 금지한다.</p>
+
+  <h2>9. 단계별 작업 체크리스트</h2>
+  <table><thead><tr><th>순서</th><th>펌웨어/산출물</th><th>시험 방법</th><th>완료 확인</th></tr></thead><tbody>
+    <tr><td>1</td><td><code>uwb_tag/src/tag.ino</code><br>TAG_ID=0, 채널 및 Master ID 정의</td><td>TAG0 단독 부팅 후 USB 시리얼 확인</td><td>□ 부팅 반복 정상<br>□ Tag ID 로그 정상</td></tr>
+    <tr><td>2</td><td><code>uwb_anchor/src/anchor_a0.ino</code><br>A0 1:1 ranging</td><td>TAG0를 1m, 2m, 3m 위치에 놓고 A0 USB 로그 기록</td><td>□ 연속 거리 출력<br>□ 줄자 대비 오차 기록<br>□ 통신 중단 없음</td></tr>
+    <tr><td>3</td><td>A0 UART 출력 함수<br><code>D,d0,0,1\n</code></td><td>USB-UART로 먼저 문장 확인 후 A0 TX를 P4 GPIO45에 연결</td><td>□ 115200 8-N-1<br>□ 줄 종료 LF<br>□ P4 mask=1</td></tr>
+    <tr><td>4</td><td><code>uwb_anchor/src/anchor_a1.ino</code><br>A1 보조 Anchor</td><td>A0/A1/Tag0만 켜고 A0 USB 로그에서 두 거리 확인</td><td>□ A0 거리 정상<br>□ A1 거리 정상<br>□ ID 혼동 없음</td></tr>
+    <tr><td>5</td><td>A0 집계 및 freshness 검사<br><code>D,d0,d1,mask,adc0,adc1\n</code></td><td>A0와 A1을 차례로 차폐하며 mask 변화 확인</td><td>□ 정상 mask=3<br>□ A0 손실 mask=2<br>□ A1 손실 mask=1</td></tr>
+    <tr><td>6</td><td>ESP32-P4 수신/각도/UI</td><td>정면, 좌 30°, 우 30°에서 거리와 화면 방향 비교</td><td>□ 좌우 방향 일치<br>□ 거리 단위 일치<br>□ timeout 정지</td></tr>
+    <tr><td>7</td><td>보정값 문서<br>baseline, A0/A1 offset</td><td>고정 지그에서 위치별 30회 이상 측정</td><td>□ 평균오차 기록<br>□ 분산 기록<br>□ 설정값 확정</td></tr>
+    <tr><td>8</td><td>제품용 binary protocol</td><td>CRC 오류, sequence 누락, 오래된 timestamp를 강제로 주입</td><td>□ 오류 프레임 폐기<br>□ stale 데이터 폐기<br>□ 재연결 정상</td></tr>
+  </tbody></table>
+
+  <h3 style="margin-top:22px">단계별로 필요한 장치</h3>
+  <table><thead><tr><th>단계</th><th>TAG0</th><th>A0</th><th>A1</th><th>ESP32-P4</th></tr></thead><tbody>
+    <tr><td>Tag 부팅</td><td class="yes">필요</td><td>불필요</td><td>불필요</td><td>불필요</td></tr>
+    <tr><td>1:1 거리 측정</td><td class="yes">필요</td><td class="yes">필요</td><td>불필요</td><td>불필요</td></tr>
+    <tr><td>UART 연동</td><td class="yes">필요</td><td class="yes">필요</td><td>불필요</td><td class="yes">필요</td></tr>
+    <tr><td>2-Anchor 측정</td><td class="yes">필요</td><td class="yes">필요</td><td class="yes">필요</td><td>처음에는 불필요</td></tr>
+    <tr><td>전체 통합</td><td class="yes">필요</td><td class="yes">필요</td><td class="yes">필요</td><td class="yes">필요</td></tr>
+  </tbody></table>
+
+  <h3 style="margin-top:22px">각 단계에서 멈춰야 하는 조건</h3>
+  <ul>
+    <li>TAG0와 A0의 1:1 거리가 안정적이지 않으면 A1을 추가하지 않는다.</li>
+    <li>A0 USB 로그가 정상인데 P4에서 수신되지 않으면 UWB 코드를 변경하지 말고 UART 배선과 프로토콜만 점검한다.</li>
+    <li>A0/A1 두 거리가 A0 로그에 동시에 나타나지 않으면 P4 위치 계산을 시작하지 않는다.</li>
+    <li>정지 상태 거리 오차와 dropout 기준이 확정되기 전에는 실제 모터 추종을 허용하지 않는다.</li>
+  </ul>
+
+  <h2>10. 현재 구현 및 현장 검증 현황 (2026-08-07)</h2>
+  <div class="decision"><strong>현재 구성:</strong> A0/A1 공용 Anchor 펌웨어와 TAG0 펌웨어를 사용하며, UWB 거리 갱신 주기는 약 100ms(실측 약 9.7Hz)이다. TAG0에서 거리 필터를 적용하고 ESP32-P4에서 차량 중심 기준 거리와 각도를 계산한다.</div>
+
+  <h3>장치 역할과 선택 방법</h3>
+  <table><thead><tr><th>장치</th><th>역할</th><th>선택/연결</th><th>정상 로그</th></tr></thead><tbody>
+    <tr><td>A0</td><td>Master, Beacon 송신, P4 UART 전달</td><td>GPIO25 OPEN(내부 Pull-up)</td><td><code>[A0] role=MASTER ... GPIO25=OPEN</code></td></tr>
+    <tr><td>A1</td><td>Slave, Tag Poll 보조 응답</td><td>GPIO25를 GND에 연결한 상태로 재부팅</td><td><code>[A1] role=SLAVE ... GPIO25=GND</code></td></tr>
+    <tr><td>TAG0</td><td>A0/A1 거리 계산·필터·REPORT</td><td>이동 대상에 장착</td><td><code>[TAG0] ... mask=0x03 A0=... A1=...</code></td></tr>
+    <tr><td>ESP32-P4</td><td>중심거리·각도 계산, UI와 모터 제어</td><td>A0 UART만 연결</td><td>화면에 <code>A0: xx cm</code>, <code>A1: xx cm</code></td></tr>
+  </tbody></table>
+  <p class="warn">GPIO25 역할은 부팅 시 한 번만 읽는다. 배선을 변경한 뒤 반드시 RESET 또는 전원 재인가가 필요하다. COM 번호는 USB 연결 순서에 따라 바뀌므로 포트 번호만 믿지 말고 역할 로그로 장치를 확인한다. 현장 확인 예: P4=COM5, Anchor/Tag는 COM12~COM14 범위에서 재할당됨.</p>
+
+  <h3 style="margin-top:22px">UWB 주기와 A0 수신 안정화</h3>
+  <table><thead><tr><th>항목</th><th>현재 값</th><th>설명</th></tr></thead><tbody>
+    <tr><td>TDMA frame</td><td>100ms</td><td>2km/h, 50~100ms 모터 제어 주기를 고려한 약 10Hz 측정</td></tr>
+    <tr><td>Tag slot delay</td><td>20ms</td><td>Beacon 수신 후 TAG0 Poll 송신 시점</td></tr>
+    <tr><td>Tag slot duration</td><td>60ms</td><td>A0/A1 응답과 REPORT 완료 구간</td></tr>
+    <tr><td>A0 응답 지연</td><td>2000µs</td><td>Master 응답 슬롯</td></tr>
+    <tr><td>A1 응답 지연</td><td>7000µs</td><td>Slave 응답 슬롯</td></tr>
+  </tbody></table>
+  <p>A0가 간헐적으로 0cm가 되던 원인은 A0 역할의 RX 재시작 공백에서 Tag Poll을 놓친 것이었다. A0는 Beacon 직후 Tag 슬롯 동안 연속 RX를 유지하고 이 구간의 heartbeat 출력을 미룬다. 수정 후 20초 시험에서 <code>mask=0x03</code> 14/14회, 추가 10초 시험에서 97/97회였으며 A0/A1 누락은 없었다.</p>
+
+  <h3 style="margin-top:22px">TAG0 거리 필터</h3>
+  <ul>
+    <li>A0와 A1 각각 독립적으로 <strong>Median-of-3 + EMA</strong> 필터를 적용한다.</li>
+    <li>EMA 계수는 <code>α=0.5</code>이며 <code>filtered += 0.5 × (median - filtered)</code>로 계산한다.</li>
+    <li>0cm와 mask 무효 샘플은 필터에 넣지 않고 즉시 무효로 처리한다.</li>
+    <li>500ms 이상 유효 측정이 없으면 과거값 추종을 막기 위해 해당 필터를 초기화한다.</li>
+  </ul>
+  <p>100ms 주기에서 예상 필터 지연은 약 100~200ms이며, 차량 속도 2km/h 기준 이동량 약 6~11cm에 해당한다. 안전정지 판단에는 필터값을 유지하여 사용하지 말고 mask/timeout을 즉시 반영한다.</p>
+
+  <h3 style="margin-top:22px">P4 거리·각도 환산과 설정</h3>
+  <table><thead><tr><th>설정 번호</th><th>항목</th><th>초기값</th><th>범위/단위</th></tr></thead><tbody>
+    <tr><td>15</td><td>A0-A1 거리</td><td>80cm</td><td>20~500cm, 5cm 간격</td></tr>
+  </tbody></table>
+  <p>A0와 A1을 차량 중심에서 좌우 대칭으로 놓고 기준선 <code>b</code>, 측정거리 <code>dL</code>, <code>dR</code>를 사용한다. 횡방향 위치는 <code>x=(dL²-dR²)/(2b)</code>, 전방 위치는 두 원의 교차식으로 계산하며, 중심거리는 <code>sqrt(x²+y²)</code>, 각도는 <code>atan2(x,y)</code>로 표시한다. 두 거리 모두 유효한 <code>mask=0x03</code>일 때만 위치 계산값을 제어에 사용한다.</p>
+
+  <h3 style="margin-top:22px">mask 진단표</h3>
+  <table><thead><tr><th>mask</th><th>상태</th><th>P4 처리</th></tr></thead><tbody>
+    <tr><td><code>0x03</code></td><td>A0/A1 모두 유효</td><td>거리·각도 계산 가능</td></tr>
+    <tr><td><code>0x02</code></td><td>A0 누락, A1만 유효</td><td>위치 계산 금지, 정지/NO SIGNAL</td></tr>
+    <tr><td><code>0x01</code></td><td>A1 누락, A0만 유효</td><td>위치 계산 금지, 정지/NO SIGNAL</td></tr>
+    <tr><td><code>0x00</code></td><td>모두 무효</td><td>즉시 안전정지</td></tr>
+  </tbody></table>
+
+  <h3 style="margin-top:22px">TAG0 버튼 및 ADC 포트 (하드웨어 배선 기준)</h3>
+  <table><thead><tr><th>기능</th><th>TAG GPIO</th><th>입력 방식</th><th>전송 비트/값</th></tr></thead><tbody>
+    <tr><td>전진</td><td>GPIO13</td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 0</td></tr>
+    <tr><td>후진</td><td>GPIO25</td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 1</td></tr>
+    <tr><td>좌회전</td><td>GPIO26</td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 2</td></tr>
+    <tr><td>우회전</td><td><strong>GPIO21</strong></td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 3 (GPIO16/17/32 제외)</td></tr>
+    <tr><td>정지</td><td>GPIO33</td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 4</td></tr>
+    <tr><td>비상정지</td><td>GPIO14</td><td>버튼 누름=GND, 내부 Pull-up</td><td>key bit 5</td></tr>
+    <tr><td>ADC0</td><td><strong>GPIO35 / ADC1_CH7</strong></td><td>입력 전용, 12-bit, 11dB attenuation</td><td>adc0_raw 0~4095</td></tr>
+    <tr><td>ADC1</td><td><strong>GPIO36 / ADC1_CH0 / SENSOR_VP</strong></td><td>입력 전용, 12-bit, 11dB attenuation</td><td>adc1_raw 0~4095</td></tr>
+  </tbody></table>
+  <p class="warn"><strong>ADC 하드웨어 주의:</strong> GPIO35와 GPIO36에는 내부 Pull-up/Pull-down이 없으므로 입력을 떠 있게 두지 않는다. ESP32 입력에는 3.3V를 초과하지 않게 하고, 3.3V보다 높은 센서는 분압기와 입력 보호회로를 사용한다. 현재 펌웨어는 보정 전 ADC 원시값(0~4095)을 전달하며 전압/물리량 환산은 하지 않는다.</p>
+  <p>GPIO35/36은 ADC1 포트라 ESP-NOW의 Wi-Fi 동작 중에도 ADC2 충돌 없이 사용할 수 있다. DW3000 연결 GPIO34(IRQ), GPIO27(RESET), GPIO4(CS)는 버튼이나 ADC 배선에 사용하지 않는다.</p>
+
+  <h3 style="margin-top:22px">ADC 전달 프로토콜</h3>
+  <table><thead><tr><th>구간</th><th>형식</th><th>설명</th></tr></thead><tbody>
+    <tr><td>TAG0 → A0 UWB REPORT</td><td><code>mask, A0 cm, A1 cm, ADC0 raw, ADC1 raw</code></td><td>각 거리/ADC는 little-endian 16-bit</td></tr>
+    <tr><td>A0 → P4 UART</td><td><code>D,123,127,3,2048,1024\n</code></td><td>dL,dR,mask,adc0,adc1 순서</td></tr>
+    <tr><td>TAG0 → P4 ESP-NOW</td><td><code>EZRT, 20 bytes</code></td><td>내장 C6 릴레이 호환 크기를 유지하고 기존 timestamp 자리에 adc0_raw, adc1_raw 저장</td></tr>
+    <tr><td>P4 상태 로그</td><td><code>ADC0=2048 ADC1=1024</code></td><td>수신 원시값 확인용</td></tr>
+  </tbody></table>
+  <p>TAG0와 P4는 내장 ESP32-C6 릴레이와 호환되는 20바이트 패킷 크기를 유지한다. ADC 추가로 ESP-NOW 송신 timestamp 필드는 제거했으며, P4는 자체 수신 시각으로 freshness를 판정한다. TAG0, Anchor, P4를 함께 업데이트한다.</p>
+
+  <h2>11. 참고 자료</h2>
+  <ul><li><a href="https://github.com/Makerfabs/Makerfabs-ESP32-UWB-DW3000">Makerfabs ESP32 UWB DW3000 공식 GitHub</a></li>
+    <li><a href="https://github.com/Makerfabs/Makerfabs-ESP32-UWB-DW3000/tree/main/example">공식 ranging 및 multi Anchor/Tag 예제</a></li>
+    <li><a href="https://github.com/Makerfabs/Makerfabs-ESP32-UWB-DW3000/tree/main/hardware">Makerfabs 보드 회로도·PCB 자료</a></li></ul>
+  <p class="footer">문서 대상: esp32p4_controller · 작성일: 2026-08-07 · 실제 RF 채널, 안테나 지연 보정값 및 Anchor 스케줄은 현장 측정 후 확정한다.</p>
+</main></body></html>
