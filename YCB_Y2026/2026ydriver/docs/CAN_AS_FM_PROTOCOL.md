@@ -39,7 +39,8 @@ FM은 비-AS 상태에서 `0x702`로 명령한다. 기존 장비 호환을 위�
 | 6 | CTRL_RELAY | `uint8` | bit0~2 TBD · bit3~7 pRY4~pRY8 (1=ON, 0=OFF) |
 | 7 | CTRL_PARAM | `uint8` | bit6=PID disable, bit7=emergency; 미사용 시 0 |
 
-현재 펌웨어는 PID를 강제로 비활성화하므로 Byte 7 bit6 값과 관계없이 PID가 동작하지 않는다.
+현재 펌웨어는 PID 보정을 강제로 비활성화하므로 Byte 7 bit6 값과 관계없이 PID 보정은 동작하지 않는다.
+RPM 측정은 PID 설정과 무관하게 BEMF 기반으로 수행한다.
 
 ESP32의 제동지연 설정은 송신 전에 `/5` 처리한다. 예를 들어 200 ms는 Byte2 `40`,
 300 ms는 Byte2 `60`으로 전송하며 STM32는 다시 5를 곱해 실제 브레이크 지연으로 사용한다.

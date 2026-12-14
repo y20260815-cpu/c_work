@@ -275,8 +275,8 @@ code{color:var(--text)}
     </section>
     <section class="panel bottom">
       <h2>UART 데이터 형식 · 115200 baud · 8-N-1</h2>
-      <div class="schema"><code>$VCU</code>,time_ms,source,can_ready,adc1,adc2,fnr1,fnr2,toggle,button,accel_raw,byte3_raw,can_cmd1,can_cmd2,target_pwm1,target_pwm2,drive_pwm1,drive_pwm2,rpm_raw1,rpm_raw2,rpm_obs1,rpm_obs2,fet_temp,motor_temp,voltage,current,emb_brake,error,turn_left,turn_right,voltage_adc,current_adc,adc_raw0..adc_raw9,fnd_pattern,brake_apply_ms,brake_request_ms,brake_apply_seq</div>
-      <p class="hint">PWM은 -1~1 비율, 브레이크는 1=체결, 0=해제입니다. A+/A−는 FNR, B+/B−는 좌/우 조향 입력입니다. 각 입력은 1=활성입니다.</p>
+      <div class="schema"><code>$VCU</code>,time_ms,source,can_ready,adc1,adc2,fnr1,fnr2,toggle,button,accel_raw,byte3_raw,can_cmd1,can_cmd2,target_pwm1,target_pwm2,drive_pwm1,drive_pwm2,rpm_raw1,rpm_raw2,reserved1,reserved2,fet_temp,motor_temp,voltage,current,emb_brake,error,turn_left,turn_right,voltage_adc,current_adc,adc_raw0..adc_raw9,fnd_pattern,brake_apply_ms,brake_request_ms,brake_apply_seq</div>
+      <p class="hint">reserved1/2는 이전 데이터 형식과의 호환용 미사용 필드입니다. PWM은 -1~1 비율, 브레이크는 1=체결, 0=해제입니다. A+/A−는 FNR, B+/B−는 좌/우 조향 입력입니다. 각 입력은 1=활성입니다.</p>
     </section>
   </div>
 </main>
@@ -284,8 +284,8 @@ code{color:var(--text)}
 'use strict';
 const fields=['time_ms','adc_vr1_raw','adc_vr2_raw','fnr_a_plus','fnr_a_minus','turn_b_plus','turn_b_minus','emb_relay','pwm_percent','adc_vlt_raw','voltage_v','adc_shunt_raw','current_a','adc_ft_raw','temp_c','adc_bemf_raw','rpm','psd_level','ioo_output_mask','ioi_input_mask','brake_delay_ms','vr1_filtered','vr2_filtered','emergency_latched','drive_mode','fault_in_level','motor_fault_latched','ramp_zero_ms','pwm_ramp_percent'];
 const samples=[];
-const vcuFields=['time_ms','source','can_ready','adc1','adc2','fnr1','fnr2','toggle','button','accel_raw','byte3_raw','can_cmd1','can_cmd2','target_pwm1','target_pwm2','drive_pwm1','drive_pwm2','rpm_raw1','rpm_raw2','rpm_obs1','rpm_obs2','fet_temp','motor_temp','voltage','current','emb_brake','error','turn_left','turn_right','voltage_adc','current_adc','adc_raw0','adc_raw1','adc_raw2','adc_raw3','adc_raw4','adc_raw5','adc_raw6','adc_raw7','adc_raw8','adc_raw9'];
-const vcuExportFields=[...vcuFields,'fnd_pattern','brake_apply_ms','brake_request_ms','brake_apply_seq'];
+const vcuFields=['time_ms','source','can_ready','adc1','adc2','fnr1','fnr2','toggle','button','accel_raw','byte3_raw','can_cmd1','can_cmd2','target_pwm1','target_pwm2','drive_pwm1','drive_pwm2','rpm_raw1','rpm_raw2','reserved1','reserved2','fet_temp','motor_temp','voltage','current','emb_brake','error','turn_left','turn_right','voltage_adc','current_adc','adc_raw0','adc_raw1','adc_raw2','adc_raw3','adc_raw4','adc_raw5','adc_raw6','adc_raw7','adc_raw8','adc_raw9'];
+const vcuExportFields=[...vcuFields.filter(field=>field!=='reserved1'&&field!=='reserved2'),'fnd_pattern','brake_apply_ms','brake_request_ms','brake_apply_seq'];
 const vcuSamples=[];
 const vcuEvents=[];
 const faultEvents=[];
@@ -429,8 +429,7 @@ function renderVcu(d){
       vcuCard('CAN 명령',d[`can_cmd${motor}`]),
       vcuCard('목표 PWM',(d[`target_pwm${motor}`]*100).toFixed(1),'%'),
       vcuCard('출력 PWM',(d[`drive_pwm${motor}`]*100).toFixed(1),'%'),
-      vcuCard('원시 RPM',d[`rpm_raw${motor}`].toFixed(1),'rpm'),
-      vcuCard('관측 RPM',d[`rpm_obs${motor}`].toFixed(1),'rpm')
+      vcuCard('원시 RPM',d[`rpm_raw${motor}`].toFixed(1),'rpm')
     ].join('');
   }
   const hex=value=>'0x'+value.toString(16).padStart(2,'0').toUpperCase();
@@ -948,7 +947,7 @@ function startDemo(){
         fnr1:0,fnr2:0,toggle:0,button:0,accel_raw:60,byte3_raw:0,
         can_cmd1:Math.round(m1*700),can_cmd2:Math.round(m2*700),
         target_pwm1:m1*.7,target_pwm2:m2*.7,drive_pwm1:m1*.65,drive_pwm2:m2*.65,
-        rpm_raw1:m1*2100,rpm_raw2:m2*2100,rpm_obs1:m1*2000,rpm_obs2:m2*2000,
+        rpm_raw1:m1*2100,rpm_raw2:m2*2100,reserved1:0,reserved2:0,
         fet_temp:35,motor_temp:32,voltage:48,current:Math.abs(m1)*10,
         emb_brake:Math.abs(m1)<.1?1:0,error:0,turn_left:0,turn_right:0,voltage_adc:1146,current_adc:1938
       };

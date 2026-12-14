@@ -171,10 +171,14 @@ void Relay::ADC_Read() {
   const int SAMPLES = 8;
   long sum1 = 0, sum2 = 0, sum3 = 0;
   for (int i = 0; i < SAMPLES; i++) {
-    sum1 += analogRead(PAN1_PIN);
-    sum2 += analogRead(PAN2_PIN);
-    sum3 += analogRead(PAN3_PIN);
+    adc_raw1 = analogRead(PAN1_PIN);
+    adc_raw2 = analogRead(PAN2_PIN);
+    adc_raw3 = analogRead(PAN3_PIN);
+    sum1 += adc_raw1;
+    sum2 += adc_raw2;
+    sum3 += adc_raw3;
   }
+  adc_samples_valid = true;
   float raw1 = (sum1 / SAMPLES) / 4095.0f;
   float raw2 = (sum2 / SAMPLES) / 4095.0f;
   float raw3 = (sum3 / SAMPLES) / 4095.0f;

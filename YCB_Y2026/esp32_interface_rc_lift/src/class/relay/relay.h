@@ -66,6 +66,10 @@ class Relay {
 
   // 100ms 주기로 호출 (TaskManager 100ms loop에서 호출 권장)
   void ADC_Read();
+  uint16_t adc_raw1 = 0;
+  uint16_t adc_raw2 = 0;
+  uint16_t adc_raw3 = 0;
+  bool adc_samples_valid = false;
   float adc_value1 = 0; // PAN1(GPIO36)
   float adc_value2 = 0; // PAN2(GPIO39)
   float adc_value3 = 0; // PAN3(GPIO34)

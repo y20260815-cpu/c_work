@@ -4,20 +4,23 @@
 #include "../../../inc/extern.h"
 #include <math.h>
 
-// ── 페이지 좌표 ────────────────────────────────────────────
-#define P2_LABEL_X   10
-#define P2_VALUE_X   90
-#define P2_ROW1_Y    30   // 모터온도(左) | FET온도(右) 한 줄
-#define P2_ROW2_Y    68   // 전압(左) | 전류(右) 한 줄
-#define P2_ROW3B_Y  112   // 현재 모드 표시
-#define P2_ROW4_Y   130   // Pitch(左) | Roll(右)
-#define P2_ROW4B_Y  148   // 장애물 거리
-#define P2_ROW5_Y   164   // FNR
-#define P2_ROW5B_Y  180   // V1 + V2 + Limit
-#define P2_ROW5C_Y  196   // 비상 + 클루즈
-#define P2_ROW5D_Y  212   // DAD (brakeDelay/Accel/Decel)
-#define P2_ROW6_Y   242   // RPM (좌/우)
-#define P2_ROW7_Y   282   // 모터 출력 PWM (L/R)
+// ── 센서 페이지 시트 좌표 ────────────────────────────────────
+#define P2_TABLE_X       4
+#define P2_TABLE_Y       28
+#define P2_TABLE_W       232
+#define P2_TABLE_H       280
+#define P2_TABLE_ROW_H   28
+#define P2_ROW_Y(row)    (P2_TABLE_Y + (row) * P2_TABLE_ROW_H + 6)
+#define P2_LEFT_LABEL_X  6
+#define P2_LEFT_VALUE_X  58
+#define P2_RIGHT_LABEL_X 122
+#define P2_RIGHT_VALUE_X 174
+#define P2_VALUE_W       62
+#define P2_ADC_LEFT_VALUE_X  28
+#define P2_ADC_RIGHT_VALUE_X 144
+#define P2_ADC_VALUE_W       90
+#define P2_LIMIT_VALUE_X     42
+#define P2_LIMIT_VALUE_W     76
 
 // ── 주행시간 행 픽셀 좌표 ─────────────────────────────────────
 // ASCII 숫자 2자리 = 8px/char×2 = 16px,  한글 1자 = 16px,  2자 = 32px
@@ -75,7 +78,7 @@ void MainDisplayDriver::drawMainScreen() {
   _lastLeftPwm      = (int16_t)0x8000;
   _lastRightPwm     = (int16_t)0x8000;
   _lastVolLimit     = 0xFF;
-  _lastMode         = -1;
+  _sensorSheetInitialized = false;
   _lastFnrBits      = 0xFF;
   _lastVol1         = -99.0f;
   _lastVol2         = -99.0f;
@@ -93,41 +96,21 @@ void MainDisplayDriver::drawMainScreen() {
   _lastBatteryIcon = -1;
   // 배터리 리드로 타이머 리셋 → 페이지 전환 시 즉시 한 번 그림
   _battLastDrawMs = 0;
+  _lastFilledSegs = -1;   // 화면 클리어 후 게이지 전체 리드로우 강제
+  _lastBatterySocDisplay = -1;
+  _lastBatteryRemainTenths = -1;
+  _batteryTextLabelsDrawn = false;
+  _batteryVoltageLabelsDrawn = false;
+  _lastBatteryVoltageTenths = -1;
 
   _lcd->clear();
 
   if (_currentPage == 2) {
-    // ── 페이지 2: 센서 수치 (모터·FET·전류·Pitch·Roll) ──────────
+    // ── 페이지 2: 센서정보 시트 ────────────────────────────
     int titleW = _lcd->draw16Length("[ 센서정보 ]", 1);
     _lcd->draw16String((SCREEN_WIDTH - titleW) / 2, 5, LCD_MUTED, LCD_BG, "[ 센서정보 ]", 1, 0);
     _tft->drawFastHLine(0, 24, SCREEN_WIDTH, LCD_MUTED);
-
-    // ROW1: 모터온도(左) | FET온도(右)
-    _lcd->draw16String(  4, P2_ROW1_Y,  LCD_MUTED, LCD_BG, "모터:",  1, 0);
-    _lcd->draw16String( 30, P2_ROW1_Y, LCD_TEXT, LCD_BG, "--°C", 2, 0);
-    _lcd->draw16String(122, P2_ROW1_Y,  LCD_MUTED, LCD_BG, "FET:", 1, 0);
-    _lcd->draw16String(154, P2_ROW1_Y, LCD_TEXT, LCD_BG, "--°C", 2, 0);
-    // ROW2: 전압(左) | 전류(右)
-    _lcd->draw16String(  4, P2_ROW2_Y,  LCD_MUTED, LCD_BG, "V:",    1, 0);
-    _lcd->draw16String( 22, P2_ROW2_Y, LCD_TEXT, LCD_BG, "--.-V", 2, 0);
-    _lcd->draw16String(122, P2_ROW2_Y,  LCD_MUTED, LCD_BG, "A:",    1, 0);
-    _lcd->draw16String(140, P2_ROW2_Y,  LCD_ACCENT, LCD_BG, "--.-A", 2, 0);
-    _tft->drawFastHLine(0, 108, SCREEN_WIDTH, LCD_MUTED);
-    // ROW3B ~ ROW5C 레이블은 _updateModeRow 첫 호출(modeChanged) 시 그림
-    // ROW4: Pitch(L) | Roll(R) — 모드 무관 고정 레이블
-    _lcd->draw16String(  4, P2_ROW4_Y, LCD_MUTED, LCD_BG, "Pitch:", 1, 0);
-    _lcd->draw16String(124, P2_ROW4_Y, LCD_MUTED, LCD_BG, "Roll:",  1, 0);
-    // ROW6: RPM 레이블 고정
-    _tft->drawFastHLine(0, 236, SCREEN_WIDTH, LCD_MUTED);
-    _lcd->draw16String(  4, P2_ROW6_Y, LCD_MUTED, LCD_BG, "좌",   1, 0);
-    _lcd->draw16String( 24, P2_ROW6_Y, LCD_MUTED, LCD_BG, "----", 2, 0);
-    _lcd->draw16String(124, P2_ROW6_Y, LCD_MUTED, LCD_BG, "우",   1, 0);
-    _lcd->draw16String(144, P2_ROW6_Y, LCD_MUTED, LCD_BG, "----", 2, 0);
-    _tft->drawFastHLine(0, 276, SCREEN_WIDTH, LCD_MUTED);
-    _lcd->draw16String(  4, P2_ROW7_Y, LCD_MUTED, LCD_BG, "L",    1, 0);
-    _lcd->draw16String( 22, P2_ROW7_Y, LCD_MUTED, LCD_BG, "----", 1, 0);
-    _lcd->draw16String(124, P2_ROW7_Y, LCD_MUTED, LCD_BG, "R",    1, 0);
-    _lcd->draw16String(142, P2_ROW7_Y, LCD_MUTED, LCD_BG, "----", 1, 0);
+    _updateSensorSheet();
     return;
   }
 
@@ -201,6 +184,18 @@ void MainDisplayDriver::update() {
   } else if (curValid && lastValid && fabsf(curVoltage - _lastVoltage) >= 0.2f) {
     _battRedraw = true;
   }
+  const int16_t curBatterySocDisplay = (int16_t)gMainBatteryInfo.soc_percent;
+  const int16_t curBatteryRemainTenths =
+      (int16_t)(gMainBatteryInfo.remain_time_h * 10.0f + 0.5f);
+  if (curBatterySocDisplay != _lastBatterySocDisplay ||
+      curBatteryRemainTenths != _lastBatteryRemainTenths) {
+    _battRedraw = true;
+  }
+  const int16_t curBatteryVoltageTenths =
+      curValid ? (int16_t)(curVoltage * 10.0f + 0.5f) : -1;
+  if (curBatteryVoltageTenths != _lastBatteryVoltageTenths) {
+    _battRedraw = true;
+  }
   // ─────────────────────────────────────────────────────────
 
   const int16_t      curMotTemp = (int16_t)gVehicleStatus.vehicleStatus.motor_temperature;
@@ -240,6 +235,7 @@ void MainDisplayDriver::update() {
 
   if (_currentPage == 2) {
     // ── 페이지 2: 센서 수치 갱신 ─────────────────────────────
+    _updateSensorSheet();
     if (curMotTemp != _lastMotorTemp)    { _updateMotorTemp(curMotTemp);    _lastMotorTemp    = curMotTemp;    }
     if (curFetTemp != _lastFetTemp)      { _updateFetTemp(curFetTemp);      _lastFetTemp      = curFetTemp;    }
     if (curCurrent != _lastMotorCurrent) { _updateMotorCurrent(curCurrent); _lastMotorCurrent = curCurrent;    }
@@ -248,7 +244,6 @@ void MainDisplayDriver::update() {
     if (curRoll    != _lastRoll)         { _updateRoll(curRoll);            _lastRoll         = curRoll;       }
     if (curRpm1 != _lastRpm1 || curRpm2 != _lastRpm2) { _updateRpm(curRpm1, curRpm2); _lastRpm1 = curRpm1; _lastRpm2 = curRpm2; }
     if (curLeftPwm != _lastLeftPwm || curRightPwm != _lastRightPwm) { _updatePwm(curLeftPwm, curRightPwm); _lastLeftPwm = curLeftPwm; _lastRightPwm = curRightPwm; }
-    _updateModeRow();
   } else {
     // ── 페이지 1: 방향·속도·배터리 갱신 ─────────────────────
     _updateAlarmOverlay();              // 경보 오버레이 (기울기/하드웨어/저전압/비상정지)
@@ -280,7 +275,7 @@ void MainDisplayDriver::showMotorTemp       (int16_t temp)          { _updateMot
 void MainDisplayDriver::showFetTemp         (int16_t temp)          { _updateFetTemp(temp); }
 void MainDisplayDriver::showMotorCurrent    (int16_t current)       { _updateMotorCurrent(current); }
 void MainDisplayDriver::showTongsinStatus   ()                      { _updateTongsin(); }
-void MainDisplayDriver::updateButtonDisplay  ()                      { if (_currentPage == 2) _updateModeRow(); }
+void MainDisplayDriver::updateButtonDisplay  ()                      { if (_currentPage == 2) _updateSensorSheet(); }
 void MainDisplayDriver::showWarning()                      { _updateWarningIcons(); }
 
 void MainDisplayDriver::drawProgressBar(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
@@ -295,45 +290,84 @@ void MainDisplayDriver::drawProgressBar(uint16_t x, uint16_t y, uint16_t w, uint
                                       : (uint16_t)LCD_ERROR;
   uint16_t textColor = (pct > 60.0f) ? (uint16_t)LCD_OK : fillColor;
 
-  // ── 레이블 행: "배터리" (좌) + 전압 (우) ─────────────────
-  int labelY = (int)y - 20;
+  // ── 배터리 레이블과 2배 크기 전압 표시 ──────────────────
+  const int labelY = (int)y - 20;
+  const int voltageY = (int)y - 36;
   char vbuf[16];
   const float v_show = (gMainBatteryInfo.v_display > 1.0f) ? gMainBatteryInfo.v_display : gMainBatteryInfo.v_now;
   if (v_show >= 1.0f) {
-    snprintf(vbuf, sizeof(vbuf), "%.1fV", v_show);
+    snprintf(vbuf, sizeof(vbuf), "%.1f", v_show);
   } else {
-    snprintf(vbuf, sizeof(vbuf), "--.-V");
+    snprintf(vbuf, sizeof(vbuf), "--.-");
   }
-  _tft->fillRect(0, labelY, SCREEN_WIDTH, 18, LCD_BG);
-  _lcd->draw16String((int)x, labelY, LCD_MUTED, LCD_BG, "배터리", 1, 0);
-  int vw = _lcd->draw16Length(vbuf, 1);
-  _lcd->draw16String(SCREEN_WIDTH - vw - 6, labelY, LCD_TEXT, LCD_BG, vbuf, 1, 0);
+  const int voltageUnitX = SCREEN_WIDTH - 22;
+  const int voltageValueAreaX = 106;
+  const int voltageValueAreaW = voltageUnitX - voltageValueAreaX;
+  const int voltageWidth = _lcd->draw16Length(vbuf, 2);
+  if (!_batteryVoltageLabelsDrawn) {
+    _lcd->draw16String((int)x, labelY, LCD_MUTED, LCD_BG, "배터리", 1, 0);
+    _lcd->draw16String(voltageUnitX, voltageY, LCD_TEXT, LCD_BG, "V", 2, 0);
+    _batteryVoltageLabelsDrawn = true;
+  }
+  _tft->fillRect(voltageValueAreaX, voltageY, voltageValueAreaW, 32, LCD_BG);
+  _lcd->draw16String(voltageUnitX - voltageWidth, voltageY, LCD_TEXT, LCD_BG, vbuf, 2, 0);
+  _lastBatteryVoltageTenths = (v_show >= 1.0f)
+                            ? (int16_t)(v_show * 10.0f + 0.5f)
+                            : -1;
 
   // ── 세그먼트 게이지 ───────────────────────────────────────
-  const int      numSegs    = 20;
-  const int      segW       = 10;
+  const int      numSegs    = 10;
+  const int      segW       = 21;
   const int      segGap     = 1;
   const uint16_t emptyColor = LCD_TRACK;
   int filledSegs = (int)((pct / 100.0f) * numSegs + 0.5f);
   if (filledSegs > numSegs) filledSegs = numSegs;
 
-  // 테두리 배경
-  _tft->fillRect((int)x - 2, (int)y - 2, (int)w + 4, (int)h + 4, LCD_MUTED);
+  // 전체 리드로우는 최초 표시/페이지 전환 때만 한다.
+  const bool fullRedraw = (_lastFilledSegs < 0);
+  if (fullRedraw) {
+    _tft->fillRect((int)x - 2, (int)y - 2, (int)w + 4, (int)h + 4, LCD_MUTED);
+  }
 
   for (int i = 0; i < numSegs; i++) {
-    int sx = (int)x + i * (segW + segGap);
-    uint16_t c = (i < filledSegs) ? fillColor : emptyColor;
-    _tft->fillRect(sx, (int)y, segW, (int)h, c);
+    const bool wasFilled = i < _lastFilledSegs;
+    const bool isFilled = i < filledSegs;
+    const bool colorChanged = wasFilled && isFilled && (_lastFillColor != fillColor);
+    if (fullRedraw || wasFilled != isFilled || colorChanged) {
+      int sx = (int)x + i * (segW + segGap);
+      uint16_t c = isFilled ? fillColor : emptyColor;
+      _tft->fillRect(sx, (int)y, segW, (int)h, c);
+    }
   }
+  _lastFilledSegs = (int8_t)filledSegs;
+  _lastFillColor  = fillColor;
 
   // ── 하단 텍스트 (공간이 있을 때만) ──────────────────────
   int textY = (int)y + (int)h + 4;
   if (textY + 16 <= PAIRING_AREA_Y1) {
-    char buf[48];
-    snprintf(buf, sizeof(buf), "%d%%   잔량:%.1fh", (int)pct, gMainBatteryInfo.remain_time_h);
-    _tft->fillRect(0, textY, SCREEN_WIDTH, 18, LCD_BG);
-    int tw = _lcd->draw16Length(buf, 1);
-    _lcd->draw16String((SCREEN_WIDTH - tw) / 2, textY, textColor, LCD_BG, buf, 1, 0);
+    char pctBuf[8];
+    char remainBuf[16];
+    snprintf(pctBuf, sizeof(pctBuf), "%d", (int)pct);
+    snprintf(remainBuf, sizeof(remainBuf), "%.1fh", gMainBatteryInfo.remain_time_h);
+    const int pctValueX = (SCREEN_WIDTH - 136) / 2;
+    const int pctValueW = 24;
+    const int percentUnitX = pctValueX + pctValueW;
+    const int remainLabelX = percentUnitX + 16;
+    const int remainValueX = remainLabelX + 48;
+    const int remainValueW = 48;
+    const int pctWidth = _lcd->draw16Length(pctBuf, 1);
+
+    if (!_batteryTextLabelsDrawn) {
+      _tft->fillRect(0, textY, SCREEN_WIDTH, 18, LCD_BG);
+      _lcd->draw16String(percentUnitX, textY, textColor, LCD_BG, "%", 1, 0);
+      _lcd->draw16String(remainLabelX, textY, textColor, LCD_BG, "잔량:", 1, 0);
+      _batteryTextLabelsDrawn = true;
+    }
+
+    _tft->fillRect(pctValueX, textY, pctValueW, 16, LCD_BG);
+    _tft->fillRect(remainValueX, textY, remainValueW, 16, LCD_BG);
+    _lcd->draw16String(pctValueX + pctValueW - pctWidth, textY, textColor, LCD_BG, pctBuf, 1, 0);
+    _lcd->draw16String(remainValueX, textY, textColor, LCD_BG, remainBuf, 1, 0);
   }
 
   printf("drawProgressBar voltage[%.1f] soc[%.1f]\r\n", gMainBatteryInfo.v_now, pct);
@@ -440,18 +474,14 @@ void MainDisplayDriver::_updateLiftIndicator() {
   if (bits == _lastLiftBits) return;
   _lastLiftBits = bits;
 
-  const uint16_t upColor = (bits & 1u) ? LCD_OK : LCD_MUTED;
-  const uint16_t downColor = (bits & 2u) ? LCD_OK : LCD_MUTED;
+  const uint16_t liftActiveColor = 0xFD40;
+  const uint16_t upColor = (bits & 1u) ? liftActiveColor : LCD_MUTED;
+  const uint16_t downColor = (bits & 2u) ? liftActiveColor : LCD_MUTED;
   _tft->fillRect(190, 94, 50, 64, LCD_BG);
   _tft->fillTriangle(200, 96, 191, 111, 209, 111, upColor);
   _tft->fillTriangle(191, 137, 209, 137, 200, 152, downColor);
-  _tft->setTextSize(1);
-  _tft->setTextColor(upColor, LCD_BG);
-  _tft->setCursor(216, 101);
-  _tft->print("UP");
-  _tft->setTextColor(downColor, LCD_BG);
-  _tft->setCursor(216, 140);
-  _tft->print("DN");
+  _lcd->draw16String(216, 101, upColor, LCD_BG, "상", 1, 0);
+  _lcd->draw16String(216, 140, downColor, LCD_BG, "하", 1, 0);
 }
 
 // ============================================================
@@ -467,16 +497,16 @@ void MainDisplayDriver::_updatePitch(float pitch) {
   if (!_lcd || !_tft) return;
   char buf[16];
   snprintf(buf, sizeof(buf), "%+03d", (int)pitch);
-  _tft->fillRect(52, P2_ROW4_Y, 68, 16, LCD_BG);
-  _lcd->draw16String(52, P2_ROW4_Y, LCD_ACCENT, LCD_BG, buf, 1, 0);
+  _tft->fillRect(P2_LEFT_VALUE_X, P2_ROW_Y(2), P2_VALUE_W, 16, LCD_BG);
+  _lcd->draw16String(P2_LEFT_VALUE_X, P2_ROW_Y(2), LCD_ACCENT, LCD_BG, buf, 1, 0);
 }
 
 void MainDisplayDriver::_updateRoll(float roll) {
   if (!_lcd || !_tft) return;
   char buf[16];
   snprintf(buf, sizeof(buf), "%+03d", (int)roll);
-  _tft->fillRect(164, P2_ROW4_Y, 72, 16, LCD_BG);
-  _lcd->draw16String(164, P2_ROW4_Y, LCD_TEXT, LCD_BG, buf, 1, 0);
+  _tft->fillRect(P2_RIGHT_VALUE_X, P2_ROW_Y(2), P2_VALUE_W, 16, LCD_BG);
+  _lcd->draw16String(P2_RIGHT_VALUE_X, P2_ROW_Y(2), LCD_TEXT, LCD_BG, buf, 1, 0);
 }
 
 // ============================================================
@@ -487,7 +517,7 @@ void MainDisplayDriver::_updateBattery(float voltage) {
     drawProgressBar(10, 206, 220, 36);
     _battLastDrawMs = millis();
   } else if (_currentPage == 2) {
-    // 전압 텍스트 (ROW2 좌측)
+    // 센서 시트의 전압 셀
     if (!_lcd) return;
     char buf[12];
     if (voltage >= 1.0f) {
@@ -495,14 +525,20 @@ void MainDisplayDriver::_updateBattery(float voltage) {
     } else {
       snprintf(buf, sizeof(buf), "--.-V");
     }
-    _tft->fillRect(22, P2_ROW2_Y, 98, 32, LCD_BG);
+    _tft->fillRect(P2_LEFT_VALUE_X, P2_ROW_Y(1), P2_VALUE_W, 16, LCD_BG);
     uint16_t color = (voltage < 1.0f)  ? (uint16_t)LCD_MUTED
                    : (voltage < 44.0f) ? (uint16_t)LCD_ERROR
                    : (voltage < 46.0f) ? (uint16_t)LCD_WARNING
                                        : (uint16_t)LCD_OK;
-    _lcd->draw16String(22, P2_ROW2_Y, color, LCD_BG, buf, 2, 0);
+    _lcd->draw16String(P2_LEFT_VALUE_X, P2_ROW_Y(1), color, LCD_BG, buf, 1, 0);
     _battLastDrawMs = millis();
   }
+  _lastBatteryVoltageTenths = (voltage >= 1.0f)
+                            ? (int16_t)(voltage * 10.0f + 0.5f)
+                            : -1;
+  _lastBatterySocDisplay = (int16_t)gMainBatteryInfo.soc_percent;
+  _lastBatteryRemainTenths =
+      (int16_t)(gMainBatteryInfo.remain_time_h * 10.0f + 0.5f);
 }
 
 void MainDisplayDriver::_updateVolLimit(uint8_t pct) {
@@ -599,26 +635,26 @@ void MainDisplayDriver::_updateMotorTemp(int16_t temp) {
   if (!_lcd || !_tft) return;
   char buf[12];
   snprintf(buf, sizeof(buf), "%d°C", temp);
-  _tft->fillRect(30, P2_ROW1_Y, 90, 32, LCD_BG);
+  _tft->fillRect(P2_LEFT_VALUE_X, P2_ROW_Y(0), P2_VALUE_W, 16, LCD_BG);
   uint16_t color = (temp > 80) ? (uint16_t)LCD_ERROR : (temp > 70) ? (uint16_t)LCD_WARNING : (uint16_t)LCD_OK;
-  _lcd->draw16String(30, P2_ROW1_Y, color, LCD_BG, buf, 2, 0);
+  _lcd->draw16String(P2_LEFT_VALUE_X, P2_ROW_Y(0), color, LCD_BG, buf, 1, 0);
 }
 
 void MainDisplayDriver::_updateFetTemp(int16_t temp) {
   if (!_lcd || !_tft) return;
   char buf[12];
   snprintf(buf, sizeof(buf), "%d°C", temp);
-  _tft->fillRect(154, P2_ROW1_Y, 84, 32, LCD_BG);
+  _tft->fillRect(P2_RIGHT_VALUE_X, P2_ROW_Y(0), P2_VALUE_W, 16, LCD_BG);
   uint16_t color = (temp > 80) ? (uint16_t)LCD_ERROR : (temp > 70) ? (uint16_t)LCD_WARNING : (uint16_t)LCD_OK;
-  _lcd->draw16String(154, P2_ROW1_Y, color, LCD_BG, buf, 2, 0);
+  _lcd->draw16String(P2_RIGHT_VALUE_X, P2_ROW_Y(0), color, LCD_BG, buf, 1, 0);
 }
 
 void MainDisplayDriver::_updateMotorCurrent(int16_t current) {
   if (!_lcd || !_tft) return;
   char buf[16];
   snprintf(buf, sizeof(buf), "%.1fA", current / 100.0f);
-  _tft->fillRect(140, P2_ROW2_Y, 98, 32, LCD_BG);
-  _lcd->draw16String(140, P2_ROW2_Y, LCD_ACCENT, LCD_BG, buf, 2, 0);
+  _tft->fillRect(P2_RIGHT_VALUE_X, P2_ROW_Y(1), P2_VALUE_W, 16, LCD_BG);
+  _lcd->draw16String(P2_RIGHT_VALUE_X, P2_ROW_Y(1), LCD_ACCENT, LCD_BG, buf, 1, 0);
 }
 
 void MainDisplayDriver::_updateRpm(int16_t rpm1, int16_t rpm2) {
@@ -626,10 +662,10 @@ void MainDisplayDriver::_updateRpm(int16_t rpm1, int16_t rpm2) {
   char b1[8], b2[8];
   snprintf(b1, sizeof(b1), "%d", rpm1);
   snprintf(b2, sizeof(b2), "%d", rpm2);
-  _tft->fillRect( 24, P2_ROW6_Y, 96, 32, LCD_BG);
-  _tft->fillRect(144, P2_ROW6_Y, 92, 32, LCD_BG);
-  _lcd->draw16String( 24, P2_ROW6_Y, LCD_TEXT, LCD_BG, b1, 2, 0);
-  _lcd->draw16String(144, P2_ROW6_Y, LCD_TEXT, LCD_BG, b2, 2, 0);
+  _tft->fillRect(P2_LEFT_VALUE_X, P2_ROW_Y(8), P2_VALUE_W, 16, LCD_BG);
+  _tft->fillRect(P2_RIGHT_VALUE_X, P2_ROW_Y(8), P2_VALUE_W, 16, LCD_BG);
+  _lcd->draw16String(P2_LEFT_VALUE_X, P2_ROW_Y(8), LCD_TEXT, LCD_BG, b1, 1, 0);
+  _lcd->draw16String(P2_RIGHT_VALUE_X, P2_ROW_Y(8), LCD_TEXT, LCD_BG, b2, 1, 0);
 }
 
 void MainDisplayDriver::_updatePwm(int16_t lpwm, int16_t rpwm) {
@@ -637,152 +673,173 @@ void MainDisplayDriver::_updatePwm(int16_t lpwm, int16_t rpwm) {
   char b1[8], b2[8];
   snprintf(b1, sizeof(b1), "%d", lpwm);
   snprintf(b2, sizeof(b2), "%d", rpwm);
-  _tft->fillRect( 22, P2_ROW7_Y, 98, 16, LCD_BG);
-  _tft->fillRect(142, P2_ROW7_Y, 96, 16, LCD_BG);
-  _lcd->draw16String( 22, P2_ROW7_Y, LCD_WARNING, LCD_BG, b1, 1, 0);
-  _lcd->draw16String(142, P2_ROW7_Y, LCD_WARNING, LCD_BG, b2, 1, 0);
+  _tft->fillRect(P2_LEFT_VALUE_X, P2_ROW_Y(9), P2_VALUE_W, 16, LCD_BG);
+  _tft->fillRect(P2_RIGHT_VALUE_X, P2_ROW_Y(9), P2_VALUE_W, 16, LCD_BG);
+  _lcd->draw16String(P2_LEFT_VALUE_X, P2_ROW_Y(9), LCD_WARNING, LCD_BG, b1, 1, 0);
+  _lcd->draw16String(P2_RIGHT_VALUE_X, P2_ROW_Y(9), LCD_WARNING, LCD_BG, b2, 1, 0);
 }
 
-void MainDisplayDriver::_updateModeRow() {
+void MainDisplayDriver::_updateSensorSheet() {
   if (!_lcd || !_tft) return;
-  int8_t curMode = 0;  // 스위치 모드 고정
-  bool modeChanged = (curMode != _lastMode);
 
-  if (modeChanged) {
-    // 모드 행 + 4개 데이터 행 전체 클리어 후 레이블 재그림
-    _tft->fillRect(0, P2_ROW3B_Y, SCREEN_WIDTH, 16, LCD_BG);
-    _tft->fillRect(0, P2_ROW4B_Y, SCREEN_WIDTH, 16, LCD_BG);
-    _tft->fillRect(0, P2_ROW5_Y,  SCREEN_WIDTH, 16, LCD_BG);
-    _tft->fillRect(0, P2_ROW5B_Y, SCREEN_WIDTH, 16, LCD_BG);
-    _tft->fillRect(0, P2_ROW5C_Y, SCREEN_WIDTH, 16, LCD_BG);
-    _tft->fillRect(0, P2_ROW5D_Y, SCREEN_WIDTH, 16, LCD_BG);
-    // 모드명 (가운데 정렬)
-    const char* modeTxt  = (curMode == 0) ? "스위치모드" : "조이스틱모드";
-    uint16_t    modeCol  = (curMode == 0) ? (uint16_t)LCD_WARNING : (uint16_t)LCD_ACCENT;
-    int mw = _lcd->draw16Length(modeTxt, 1);
-    _lcd->draw16String((SCREEN_WIDTH - mw) / 2, P2_ROW3B_Y, modeCol, LCD_BG, modeTxt, 1, 0);
-    // 레이블
-    _lcd->draw16String(  4, P2_ROW4B_Y, LCD_MUTED, LCD_BG, "장애물:",  1, 0);
-    _lcd->draw16String(  4, P2_ROW5_Y,  LCD_MUTED, LCD_BG, "FNR:",    1, 0);
-    _lcd->draw16String(  4, P2_ROW5B_Y, LCD_MUTED, LCD_BG, "V1:",     1, 0);
-    _lcd->draw16String( 80, P2_ROW5B_Y, LCD_MUTED, LCD_BG, "V2:",     1, 0);
-    _lcd->draw16String(160, P2_ROW5B_Y, LCD_MUTED, LCD_BG, "L:",      1, 0);
-    _lcd->draw16String(  4, P2_ROW5C_Y, LCD_MUTED, LCD_BG, "비상:",   1, 0);
-    _lcd->draw16String( 80, P2_ROW5C_Y, LCD_MUTED, LCD_BG, "클루즈:", 1, 0);
-    // 캐시 초기화
-    _lastMode         = curMode;
-    _lastFnrBits      = 0xFF;
-    _lastObstacleDist = -99.0f;
-    _lastVol1         = -99.0f;
-    _lastVol2         = -99.0f;
-    _lastLmDisp       = -1.0f;
-    _lastEmergency    = 0xFF;
-    _lastCruse        = 0xFF;
-    _lastBrekeDelay   = -99.0f;
-    _lastAccelRate    = -99.0f;
-    _lastDecelRate    = -99.0f;
-  }
+  auto drawValue = [&](int x, int row, uint16_t color, const char* value) {
+    const int valueY = P2_ROW_Y(row);
+    _tft->fillRect(x, valueY, P2_VALUE_W, 16, LCD_BG);
+    _lcd->draw16String(x, valueY, color, LCD_BG, value, 1, 0);
+  };
 
-  // ── 장애물 거리 (ROW4B) ────────────────────────────────────────────
-  {
-    float curDist = pObstacle ? pObstacle->getDistance() : -1.0f;
-    if (fabsf(curDist - _lastObstacleDist) > 0.01f) {
-      char buf[10];
-      if (curDist < 0.0f) {
-        snprintf(buf, sizeof(buf), "--");
-      } else {
-        snprintf(buf, sizeof(buf), "%.2fm", curDist);
+  if (!_sensorSheetInitialized) {
+    static const char* leftLabels[] = {
+      "모터", "전압", "Pitch", "장애물", "V1", "제한", "클루즈", "가속", "RPM-L", "PWM-L"
+    };
+    static const char* rightLabels[] = {
+      "FET", "전류", "Roll", "FNR", "V2", "비상", "제동", "감속", "RPM-R", "PWM-R"
+    };
+
+    _tft->fillRect(P2_TABLE_X, P2_TABLE_Y, P2_TABLE_W, P2_TABLE_H, LCD_BG);
+    _tft->drawRect(P2_TABLE_X, P2_TABLE_Y, P2_TABLE_W, P2_TABLE_H, LCD_MUTED);
+    for (int row = 1; row < 10; row++) {
+      _tft->drawFastHLine(P2_TABLE_X, P2_TABLE_Y + row * P2_TABLE_ROW_H,
+                          P2_TABLE_W, LCD_MUTED);
+    }
+    const int adcRowY = P2_TABLE_Y + 4 * P2_TABLE_ROW_H;
+    const int lowerRowsY = adcRowY + P2_TABLE_ROW_H;
+    _tft->drawFastVLine(P2_TABLE_X + 52, P2_TABLE_Y, adcRowY - P2_TABLE_Y, LCD_MUTED);
+    _tft->drawFastVLine(P2_TABLE_X + 52, lowerRowsY + P2_TABLE_ROW_H,
+                        P2_TABLE_Y + P2_TABLE_H - lowerRowsY - P2_TABLE_ROW_H, LCD_MUTED);
+    _tft->drawFastVLine(P2_TABLE_X + 116, P2_TABLE_Y, P2_TABLE_H, LCD_MUTED);
+    _tft->drawFastVLine(P2_TABLE_X + 168, P2_TABLE_Y, adcRowY - P2_TABLE_Y, LCD_MUTED);
+    _tft->drawFastVLine(P2_TABLE_X + 168, lowerRowsY, P2_TABLE_Y + P2_TABLE_H - lowerRowsY, LCD_MUTED);
+    _tft->drawFastVLine(P2_ADC_LEFT_VALUE_X - 2, adcRowY, P2_TABLE_ROW_H, LCD_MUTED);
+    _tft->drawFastVLine(P2_ADC_RIGHT_VALUE_X - 2, adcRowY, P2_TABLE_ROW_H, LCD_MUTED);
+    _tft->drawFastVLine(P2_LIMIT_VALUE_X - 2, lowerRowsY, P2_TABLE_ROW_H, LCD_MUTED);
+
+    for (int row = 0; row < 10; row++) {
+      const int labelY = P2_ROW_Y(row);
+      _lcd->draw16String(P2_LEFT_LABEL_X, labelY, LCD_MUTED, LCD_BG, leftLabels[row], 1, 0);
+      _lcd->draw16String(P2_RIGHT_LABEL_X, labelY, LCD_MUTED, LCD_BG, rightLabels[row], 1, 0);
+      if (row != 4) {
+        if (row != 5) drawValue(P2_LEFT_VALUE_X, row, LCD_TEXT, "--");
+        drawValue(P2_RIGHT_VALUE_X, row, LCD_TEXT, "--");
       }
-      _tft->fillRect(62, P2_ROW4B_Y, 80, 16, LCD_BG);
-      _lcd->draw16String(62, P2_ROW4B_Y, LCD_TEXT, LCD_BG, buf, 1, 0);
-      _lastObstacleDist = curDist;
     }
+
+    _sensorSheetInitialized = true;
+    _lastFnrBits = 0xFF;
+    _lastObstacleDist = -99.0f;
+    _lastVol1 = -99.0f;
+    _lastVol2 = -99.0f;
+    _lastAdcRaw1 = 0xFFFF;
+    _lastAdcRaw2 = 0xFFFF;
+    _lastAdcRaw3 = 0xFFFF;
+    _lastLmDisp = -1.0f;
+    _lastEmergency = 0xFF;
+    _lastCruse = 0xFF;
+    _lastBrekeDelay = -99.0f;
+    _lastAccelRate = -99.0f;
+    _lastDecelRate = -99.0f;
   }
 
-  // ── FNR 표시 (ROW5 左) ───────────────────────────────────────────
-  {
-    VEHICLE_ACTION va = (VEHICLE_ACTION)gVehicleStatus.vehicleStatus.vehicleAction;
-    const char* fnrStr = "중립";
-    uint16_t    fnrCol = (uint16_t)LCD_MUTED;
-    switch (va) {
-      case ACTION_JENJIN:
-      case ACTION_TURN_LEFT_FF:
-      case ACTION_TURN_RIGHT_FF: fnrStr="전진"; fnrCol=(uint16_t)LCD_OK; break;
-      case ACTION_HUJIN:
-      case ACTION_TURN_LEFT_RR:
-      case ACTION_TURN_RIGHT_RR: fnrStr="후진"; fnrCol=(uint16_t)LCD_ERROR;   break;
-      default:                                                           break;
-    }
-    uint8_t fnrBits = (va==ACTION_JENJIN||va==ACTION_TURN_LEFT_FF||va==ACTION_TURN_RIGHT_FF) ? 1
-                    : (va==ACTION_HUJIN ||va==ACTION_TURN_LEFT_RR||va==ACTION_TURN_RIGHT_RR) ? 2
-                    : 0;
-    if (fnrBits != _lastFnrBits) {
-      _tft->fillRect(38, P2_ROW5_Y, 32, 16, LCD_BG);
-      _lcd->draw16String(38, P2_ROW5_Y, fnrCol, LCD_BG, fnrStr, 1, 0);
-      _lastFnrBits = fnrBits;
-    }
+  const float curDist = pObstacle ? pObstacle->getDistance() : -1.0f;
+  if (fabsf(curDist - _lastObstacleDist) > 0.01f) {
+    char buf[12];
+    if (curDist < 0.0f) snprintf(buf, sizeof(buf), "--");
+    else snprintf(buf, sizeof(buf), "%.2fm", curDist);
+    drawValue(P2_LEFT_VALUE_X, 3, LCD_TEXT, buf);
+    _lastObstacleDist = curDist;
   }
 
-  // ── V1 / V2 / Limit 표시 (ROW5B) ────────────────────────────────
-  {
-    char buf[8];
-    float curVol1 = gSpeedInfo.throttle1;
-    float curVol2 = gSpeedInfo.throttle2;
-    float curLm   = gSpeedInfo.volumeLimit;
-    if (fabsf(curVol1 - _lastVol1) > 0.004f) {
-      snprintf(buf, sizeof(buf), "%.2f", curVol1);
-      _tft->fillRect(30, P2_ROW5B_Y, 32, 16, LCD_BG);
-      _lcd->draw16String(30, P2_ROW5B_Y, LCD_ACCENT, LCD_BG, buf, 1, 0);
-      _lastVol1 = curVol1;
-    }
-    if (fabsf(curVol2 - _lastVol2) > 0.004f) {
-      snprintf(buf, sizeof(buf), "%.2f", curVol2);
-      _tft->fillRect(106, P2_ROW5B_Y, 32, 16, LCD_BG);
-      _lcd->draw16String(106, P2_ROW5B_Y, LCD_ACCENT, LCD_BG, buf, 1, 0);
-      _lastVol2 = curVol2;
-    }
-    if (fabsf(curLm - _lastLmDisp) > 0.004f) {
-      snprintf(buf, sizeof(buf), "%.2f", curLm);
-      _tft->fillRect(178, P2_ROW5B_Y, 34, 16, LCD_BG);
-      _lcd->draw16String(178, P2_ROW5B_Y, LCD_WARNING, LCD_BG, buf, 1, 0);
-      _lastLmDisp = curLm;
-    }
+  const VEHICLE_ACTION action =
+      (VEHICLE_ACTION)gVehicleStatus.vehicleStatus.vehicleAction;
+  const char* fnrText = "중립";
+  uint16_t fnrColor = LCD_MUTED;
+  uint8_t fnrBits = 0;
+  switch (action) {
+    case ACTION_JENJIN:
+    case ACTION_TURN_LEFT_FF:
+    case ACTION_TURN_RIGHT_FF:
+      fnrText = "전진";
+      fnrColor = LCD_OK;
+      fnrBits = 1;
+      break;
+    case ACTION_HUJIN:
+    case ACTION_TURN_LEFT_RR:
+    case ACTION_TURN_RIGHT_RR:
+      fnrText = "후진";
+      fnrColor = LCD_ERROR;
+      fnrBits = 2;
+      break;
+    default:
+      break;
+  }
+  if (fnrBits != _lastFnrBits) {
+    drawValue(P2_RIGHT_VALUE_X, 3, fnrColor, fnrText);
+    _lastFnrBits = fnrBits;
   }
 
-  // ── 비상 + 클루즈 (ROW5C) ────────────────────────────────────────
-  {
-    uint8_t curEmg   = gVehicleStatus.button_status.emergency ? 0 : 1;
-    uint8_t curCruse = gVehicleStatus.button_status.cruse     ? 1 : 0;
-    if (curEmg != _lastEmergency) {
-      _tft->fillRect(46, P2_ROW5C_Y, 24, 16, LCD_BG);
-      uint16_t ec = curEmg ? (uint16_t)LCD_ERROR : (uint16_t)LCD_MUTED;
-      _lcd->draw16String(46, P2_ROW5C_Y, ec, LCD_BG, curEmg ? "ON" : "--", 1, 0);
-      _lastEmergency = curEmg;
-    }
-    if (curCruse != _lastCruse) {
-      _tft->fillRect(138, P2_ROW5C_Y, 24, 16, LCD_BG);
-      uint16_t cc = curCruse ? (uint16_t)LCD_OK : (uint16_t)LCD_MUTED;
-      _lcd->draw16String(138, P2_ROW5C_Y, cc, LCD_BG, curCruse ? "ON" : "--", 1, 0);
-      _lastCruse = curCruse;
-    }
+  char buf[16];
+  const float curVol1 = gSpeedInfo.throttle1;
+  const float curVol2 = gSpeedInfo.throttle2;
+  const float curLimit = gSpeedInfo.volumeLimit;
+  const bool adcValid = pRelay && pRelay->adc_samples_valid;
+  const uint16_t raw1 = adcValid ? pRelay->adc_raw1 : 0xFFFF;
+  const uint16_t raw2 = adcValid ? pRelay->adc_raw2 : 0xFFFF;
+  const uint16_t raw3 = adcValid ? pRelay->adc_raw3 : 0xFFFF;
+  if (fabsf(curVol1 - _lastVol1) > 0.004f || raw1 != _lastAdcRaw1) {
+    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curVol1, (unsigned)raw1);
+    else snprintf(buf, sizeof(buf), "%04.1f/--", curVol1);
+    _tft->fillRect(P2_ADC_LEFT_VALUE_X, P2_ROW_Y(4), P2_ADC_VALUE_W, 16, LCD_BG);
+    _lcd->draw16String(P2_ADC_LEFT_VALUE_X, P2_ROW_Y(4), LCD_ACCENT, LCD_BG, buf, 1, 0);
+    _lastVol1 = curVol1;
+    _lastAdcRaw1 = raw1;
+  }
+  if (fabsf(curVol2 - _lastVol2) > 0.004f || raw2 != _lastAdcRaw2) {
+    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curVol2, (unsigned)raw2);
+    else snprintf(buf, sizeof(buf), "%04.1f/--", curVol2);
+    _tft->fillRect(P2_ADC_RIGHT_VALUE_X, P2_ROW_Y(4), P2_ADC_VALUE_W, 16, LCD_BG);
+    _lcd->draw16String(P2_ADC_RIGHT_VALUE_X, P2_ROW_Y(4), LCD_ACCENT, LCD_BG, buf, 1, 0);
+    _lastVol2 = curVol2;
+    _lastAdcRaw2 = raw2;
+  }
+  if (fabsf(curLimit - _lastLmDisp) > 0.004f || raw3 != _lastAdcRaw3) {
+    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curLimit, (unsigned)raw3);
+    else snprintf(buf, sizeof(buf), "%04.1f/--", curLimit);
+    _tft->fillRect(P2_LIMIT_VALUE_X, P2_ROW_Y(5), P2_LIMIT_VALUE_W, 16, LCD_BG);
+    _lcd->draw16String(P2_LIMIT_VALUE_X, P2_ROW_Y(5), LCD_WARNING, LCD_BG, buf, 1, 0);
+    _lastLmDisp = curLimit;
+    _lastAdcRaw3 = raw3;
   }
 
-  // ── DAD: brakeDelay/Accel/Decel (ROW5D) ──────────────────────────
-  {
-    float curBd  = gCfg.brekeDelay;
-    float curAcc = gCfg.accelRate;
-    float curDec = gCfg.decelRate;
-    if (fabsf(curBd  - _lastBrekeDelay) > 0.5f ||
-        fabsf(curAcc - _lastAccelRate)  > 0.001f ||
-        fabsf(curDec - _lastDecelRate)  > 0.001f) {
-      char buf[24];
-      snprintf(buf, sizeof(buf), "DAD:%03d/%.2f/%.2f", (int)curBd, curAcc, curDec);
-      _tft->fillRect(4, P2_ROW5D_Y, SCREEN_WIDTH - 8, 16, LCD_BG);
-      _lcd->draw16String(4, P2_ROW5D_Y, LCD_ACCENT, LCD_BG, buf, 1, 0);
-      _lastBrekeDelay = curBd;
-      _lastAccelRate  = curAcc;
-      _lastDecelRate  = curDec;
-    }
+  const uint8_t emergency = gVehicleStatus.button_status.emergency ? 0 : 1;
+  const uint8_t cruise = gVehicleStatus.button_status.cruse ? 1 : 0;
+  if (emergency != _lastEmergency) {
+    drawValue(P2_RIGHT_VALUE_X, 5, emergency ? LCD_ERROR : LCD_MUTED,
+              emergency ? "ON" : "--");
+    _lastEmergency = emergency;
+  }
+  if (cruise != _lastCruse) {
+    drawValue(P2_LEFT_VALUE_X, 6, cruise ? LCD_OK : LCD_MUTED,
+              cruise ? "ON" : "--");
+    _lastCruse = cruise;
+  }
+
+  const float brakeDelay = gCfg.brekeDelay;
+  const float accelRate = gCfg.accelRate;
+  const float decelRate = gCfg.decelRate;
+  if (fabsf(brakeDelay - _lastBrekeDelay) > 0.5f) {
+    snprintf(buf, sizeof(buf), "%03d", (int)brakeDelay);
+    drawValue(P2_RIGHT_VALUE_X, 6, LCD_TEXT, buf);
+    _lastBrekeDelay = brakeDelay;
+  }
+  if (fabsf(accelRate - _lastAccelRate) > 0.001f) {
+    snprintf(buf, sizeof(buf), "%.2f", accelRate);
+    drawValue(P2_LEFT_VALUE_X, 7, LCD_TEXT, buf);
+    _lastAccelRate = accelRate;
+  }
+  if (fabsf(decelRate - _lastDecelRate) > 0.001f) {
+    snprintf(buf, sizeof(buf), "%.2f", decelRate);
+    drawValue(P2_RIGHT_VALUE_X, 7, LCD_TEXT, buf);
+    _lastDecelRate = decelRate;
   }
 }
 

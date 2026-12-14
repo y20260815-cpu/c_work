@@ -83,10 +83,13 @@ private:
   int16_t        _lastRpm2         = (int16_t)0x8000;
   int16_t        _lastLeftPwm      = (int16_t)0x8000;
   int16_t        _lastRightPwm     = (int16_t)0x8000;
-  int8_t         _lastMode         = -1;      // -1=unknown, 0=스위치모드
+  bool           _sensorSheetInitialized = false;
   uint8_t        _lastFnrBits      = 0xFF;    // bit0=ff, bit1=rr
   float          _lastVol1         = -99.0f;
   float          _lastVol2         = -99.0f;
+  uint16_t       _lastAdcRaw1      = 0xFFFF;
+  uint16_t       _lastAdcRaw2      = 0xFFFF;
+  uint16_t       _lastAdcRaw3      = 0xFFFF;
   float          _lastLmDisp       = -1.0f;   // limit 표시 캐시 (page 2 ROW5)
   uint8_t        _lastCruse        = 0xFF;    // 0=OFF, 1=ON, 0xFF=uninit
   uint8_t        _lastEmergency    = 0xFF;    // 0=OFF, 1=ON, 0xFF=uninit
@@ -99,6 +102,15 @@ private:
 
   // ── 배터리 주기 리프레시 타이머 ─────────────────────────
   unsigned long _battLastDrawMs = 0;      // 마지막 배터리 리드로잉 시각
+
+  // ── 배터리 게이지 부분 리드로우 캐시 ─────────────────────
+  int8_t   _lastFilledSegs = -1;  // 마지막으로 그린 채움 세그먼트 수 (-1=전체 리드로우)
+  uint16_t _lastFillColor  = 0;   // 마지막 채움 색 (단계 변경 시 전체 리드로우)
+  int16_t  _lastBatterySocDisplay = -1;
+  int16_t  _lastBatteryRemainTenths = -1;
+  bool     _batteryTextLabelsDrawn = false;
+  bool     _batteryVoltageLabelsDrawn = false;
+  int16_t  _lastBatteryVoltageTenths = -1;
 
   // ── 방향 아이콘 캐시 ─────────────────────────────────────
   float          _lastAngleDeg     = -999.0f;   // 마지막으로 그린 조향각
@@ -137,7 +149,7 @@ private:
   void _updateMotorCurrent(int16_t current);
   void _updateRpm         (int16_t rpm1, int16_t rpm2);
   void _updatePwm         (int16_t lpwm, int16_t rpwm);
-  void _updateModeRow     ();
+  void _updateSensorSheet ();
   void _updateVolLimit    (uint8_t pct);
 
   void _updateTongsin     ();

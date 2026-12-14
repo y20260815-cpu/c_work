@@ -70,8 +70,6 @@ PWM16::PWM16()
 	bemf_offset2=BEMF_ADC_ZERO_VOLTAGE/OPAMP_GAIN;
 	rpm.f1=0.0f;
 	rpm.f2=0.0f;  // 재부팅 직후 쓰레기값 방지
-	observed_rpm.f1=0.0f;
-	observed_rpm.f2=0.0f;
 	drive_pwm.f1=0.0f;
 	drive_pwm.f2=0.0f;
 }
@@ -236,18 +234,6 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 			pDataClass->inputRaw.target_pwm.f1);
 	measured_rpm.f2 = filter_rpm(rpm2, filtered_rpm2,
 			pDataClass->inputRaw.target_pwm.f2);
-	// Low-speed BEMF is noisy. Blend it with a PWM motor model for display
-	// only; never use this estimate for PID, stall detection or braking.
-	auto observe_rpm = [](float raw_rpm, float actual_pwm) -> float {
-		const float magnitude = fabsf(raw_rpm);
-		float bemf_weight = (magnitude - 300.0f) / 400.0f;
-		if(bemf_weight < 0.10f) bemf_weight = 0.10f;
-		if(bemf_weight > 1.00f) bemf_weight = 1.00f;
-		const float model_rpm = actual_pwm * CONTROL_TARGET_MAX_RPM;
-		return bemf_weight * raw_rpm + (1.0f - bemf_weight) * model_rpm;
-	};
-	observed_rpm.f1 = observe_rpm(measured_rpm.f1, drive_pwm.f1);
-	observed_rpm.f2 = observe_rpm(measured_rpm.f2, drive_pwm.f2);
 	return measured_rpm;
 #else
 	uint16_t adc_raw1;
@@ -346,64 +332,61 @@ void PWM16::Dual_Motor_set_pwm10(MOTOR_DIRECTION dm_polar, DoubleF_VALUE fSetPwm
     dir1 = (dm_polar.m1_dir == 1) ? !raw_dir1 : raw_dir1;
     dir2 = (dm_polar.m2_dir == 1) ? !raw_dir2 : raw_dir2;
 
-    // 방향 변경 시 데드타임 확보
-    if ((dir1 != prev_direction1) || (dir2 != prev_direction2)) {
+    // 방향 변경 또는 숏브레이크(저측 전체 ON) 상태 전환 시 데드타임 확보
+    const uint8_t short1 = (mLeftMotorPwm == 0) ? 1U : 0U;
+    const uint8_t short2 = (mRigjtMotorPwm == 0) ? 1U : 0U;
+    if ((dir1 != prev_direction1) || (dir2 != prev_direction2)
+            || (short1 != prev_short1) || (short2 != prev_short2)) {
         DisableAllFETs_Dual();
         delay_us(5); // μs 단위 데드타임 확보
     }
     prev_direction1 = dir1;
     prev_direction2 = dir2;
+    prev_short1 = short1;
+    prev_short2 = short2;
 
-    if(disable_pid) {
-        const float rpm_per_count = MOTOR_MAX_RPM / FET_MAX;
-        rpm.f1 = copysignf(mLeftMotorPwm * rpm_per_count, fSetPwm.f1);
-        rpm.f2 = copysignf(mRigjtMotorPwm * rpm_per_count, fSetPwm.f2);
-        observed_rpm = rpm;
-    }
-    else {
-		//BEMF++
-		// Seed the stopped-voltage midpoint before the first BEMF calculation.
-		if(mLeftMotorPwm == 0 && bemf_offset1 == 0.0f)
-			bemf_offset1 = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
-		if(mRigjtMotorPwm == 0 && bemf_offset2 == 0.0f)
-			bemf_offset2 = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
+    // RPM sensing is independent of PID control: always measure BEMF.
+    (void)disable_pid;
+	// Seed the stopped-voltage midpoint before the first BEMF calculation.
+	if(mLeftMotorPwm == 0 && bemf_offset1 == 0.0f)
+		bemf_offset1 = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
+	if(mRigjtMotorPwm == 0 && bemf_offset2 == 0.0f)
+		bemf_offset2 = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
 
-		// Continue measuring BEMF while the motor is coasting after drive PWM
-		// reaches zero. The measured speed is also used by the stop brake logic.
-		rpm = Dual_Motor_GetVelocty();
+	// Continue measuring BEMF while the motor is coasting after drive PWM
+	// reaches zero. The measured speed is also used by the stop brake logic.
+	rpm = Dual_Motor_GetVelocty();
 
-		// Each stopped motor tracks its own BEMF midpoint independently.
-		if(mLeftMotorPwm == 0 && fabsf(rpm.f1) < MOTOR_MIN_RPM) {
-			float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
-			if(bemf_offset1 == 0.0f) bemf_offset1 = offset;
-			else bemf_offset1 += 0.05f * (offset - bemf_offset1);
-			rpm.f1 = 0.0f;
-		}
-		if(mRigjtMotorPwm == 0 && fabsf(rpm.f2) < MOTOR_MIN_RPM) {
-			float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
-			if(bemf_offset2 == 0.0f) bemf_offset2 = offset;
-			else bemf_offset2 += 0.05f * (offset - bemf_offset2);
-			rpm.f2 = 0.0f;
-		}
-		// Recovery from a corrupted midpoint: a wrong offset keeps the computed
-		// rpm above MOTOR_MIN_RPM forever, which blocks the rpm-gated tracking
-		// above (rpm pegs at MOTOR_MAX_RPM). After 3 s of continuous zero drive
-		// the motor is mechanically stopped, so re-track regardless of rpm.
-		static uint16_t zero_pwm_ticks1 = 0, zero_pwm_ticks2 = 0;
-		if(mLeftMotorPwm == 0) { if(zero_pwm_ticks1 < 60000) zero_pwm_ticks1++; }
-		else zero_pwm_ticks1 = 0;
-		if(mRigjtMotorPwm == 0) { if(zero_pwm_ticks2 < 60000) zero_pwm_ticks2++; }
-		else zero_pwm_ticks2 = 0;
-		if(zero_pwm_ticks1 > 300 && fabsf(rpm.f1) >= MOTOR_MIN_RPM) {
-			float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
-			bemf_offset1 += 0.05f * (offset - bemf_offset1);
-		}
-		if(zero_pwm_ticks2 > 300 && fabsf(rpm.f2) >= MOTOR_MIN_RPM) {
-			float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
-			bemf_offset2 += 0.05f * (offset - bemf_offset2);
-		}
-		//BEMF--
-    }
+	// Each stopped motor tracks its own BEMF midpoint independently.
+	if(mLeftMotorPwm == 0 && fabsf(rpm.f1) < MOTOR_MIN_RPM) {
+		float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
+		if(bemf_offset1 == 0.0f) bemf_offset1 = offset;
+		else bemf_offset1 += 0.05f * (offset - bemf_offset1);
+		rpm.f1 = 0.0f;
+	}
+	if(mRigjtMotorPwm == 0 && fabsf(rpm.f2) < MOTOR_MIN_RPM) {
+		float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
+		if(bemf_offset2 == 0.0f) bemf_offset2 = offset;
+		else bemf_offset2 += 0.05f * (offset - bemf_offset2);
+		rpm.f2 = 0.0f;
+	}
+	// Recovery from a corrupted midpoint: a wrong offset keeps the computed
+	// rpm above MOTOR_MIN_RPM forever, which blocks the rpm-gated tracking
+	// above (rpm pegs at MOTOR_MAX_RPM). After 3 s of continuous zero drive
+	// the motor is mechanically stopped, so re-track regardless of rpm.
+	static uint16_t zero_pwm_ticks1 = 0, zero_pwm_ticks2 = 0;
+	if(mLeftMotorPwm == 0) { if(zero_pwm_ticks1 < 60000) zero_pwm_ticks1++; }
+	else zero_pwm_ticks1 = 0;
+	if(mRigjtMotorPwm == 0) { if(zero_pwm_ticks2 < 60000) zero_pwm_ticks2++; }
+	else zero_pwm_ticks2 = 0;
+	if(zero_pwm_ticks1 > 300 && fabsf(rpm.f1) >= MOTOR_MIN_RPM) {
+		float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
+		bemf_offset1 += 0.05f * (offset - bemf_offset1);
+	}
+	if(zero_pwm_ticks2 > 300 && fabsf(rpm.f2) >= MOTOR_MIN_RPM) {
+		float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
+		bemf_offset2 += 0.05f * (offset - bemf_offset2);
+	}
 
 //M1
 	if(mLeftMotorPwm > 0)
@@ -418,8 +401,9 @@ void PWM16::Dual_Motor_set_pwm10(MOTOR_DIRECTION dm_polar, DoubleF_VALUE fSetPwm
 		}
 	}
 	else {
-		// Inverted low-side channels must be off at zero drive.
-		pwm2 = pwm4 = 1024;
+		// Zero drive: high-side off, both low-side FETs fully on (short brake).
+		pwm1 = pwm3 = 0;
+		pwm2 = pwm4 = 0;
 	}
 //M2
 	if(mRigjtMotorPwm > 0)
@@ -434,7 +418,9 @@ void PWM16::Dual_Motor_set_pwm10(MOTOR_DIRECTION dm_polar, DoubleF_VALUE fSetPwm
 		}
 	}
 	else {
-		pwm6 = pwm8 = 1024;
+		// Zero drive: high-side off, both low-side FETs fully on (short brake).
+		pwm5 = pwm7 = 0;
+		pwm6 = pwm8 = 0;
 	}
 	htim3.Instance->CCR1=pwm1;
 	htim3.Instance->CCR2=pwm2;

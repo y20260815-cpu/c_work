@@ -72,6 +72,9 @@ float f_exPWM1,f_exPWM2;
 
 uint8_t prev_direction1 = 0xFF;
 uint8_t prev_direction2 = 0xFF;
+// Zero-drive short-brake state (all low-side FETs on) per motor
+uint8_t prev_short1 = 0xFF;
+uint8_t prev_short2 = 0xFF;
 DoubleF_VALUE avr_rpm;//
 
 DoubleF_VALUE fpwm;
@@ -161,8 +164,6 @@ public:
 PWM16();
 PWM_DATA pwm;
 DoubleF_VALUE rpm;
-// Display/diagnostic estimate only. Safety, brake and PID continue to use rpm.
-DoubleF_VALUE observed_rpm;
 DoubleF_VALUE target_rpm;
 DoubleF_VALUE error_rpm;
 DoubleF_VALUE pid_pwm;

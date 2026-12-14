@@ -76,8 +76,7 @@ void data_class::power_on(){
 	// Seed BEMF offsets from a 100-sample average while the bridge is still
 	// disabled; the one-shot runtime capture can start from a noisy sample.
 	calibrate_wcs1600_zero();
-	if(!SystemModel::PID.disable && !inputRaw.io.ctrl_param.disablePID)
-		pPWM->Calibrate_BEMF_Offset();
+	pPWM->Calibrate_BEMF_Offset();
 
 	// Arm PA2 full-scale over-current protection only on boards that have a
 	// calibrated external shunt circuit. WCS1600 protection is independent.
@@ -1142,11 +1141,12 @@ void data_class::send_uart3_csv()
 	 * CSV protocol (115200 baud, 8-N-1):
 	 * $VCU,time_ms,source,can_ready,adc1,adc2,fnr1,fnr2,toggle,button,
 	 *      accel_raw,byte3_raw,can_cmd1,can_cmd2,target_pwm1,target_pwm2,
-	 *      drive_pwm1,drive_pwm2,rpm_raw1,rpm_raw2,rpm_obs1,rpm_obs2,fet_temp,motor_temp,
+	 *      drive_pwm1,drive_pwm2,rpm_raw1,rpm_raw2,reserved1,reserved2,fet_temp,motor_temp,
 	 *      voltage,current,emb_brake,error,turn_left,turn_right,voltage_adc,current_adc,
 	 *      adc_raw0,adc_raw1,adc_raw2,adc_raw3,adc_raw4,adc_raw5,adc_raw6,adc_raw7,adc_raw8,adc_raw9,
 	 *      fnd_pattern,brake_apply_ms,brake_request_ms,brake_apply_seq
 	 * source: 0=Local, 1=CAN. CAN readiness is a separate field.
+	 * reserved1/2 remain zero to preserve the original field positions.
 	 * Prefixing each record with $VCU lets the
 	 * receiver safely ignore boot messages or an incomplete first line.
 	 */
@@ -1168,7 +1168,7 @@ void data_class::send_uart3_csv()
 			inputRaw.target_pwm.f1, inputRaw.target_pwm.f2,
 			pPWM->drive_pwm.f1, pPWM->drive_pwm.f2,
 			pPWM->rpm.f1, pPWM->rpm.f2,
-			pPWM->observed_rpm.f1, pPWM->observed_rpm.f2,
+			0.0, 0.0,
 			(int)batt.fet_temp, (int)batt.motor_temp,
 			batt.measure_battery_voltage, batt.measure_hall_current,
 			(unsigned int)(HAL_GPIO_ReadPin(pRY3_GPIO_Port, pRY3_Pin) == GPIO_PIN_RESET),
@@ -1420,7 +1420,7 @@ void data_class::CAN_DCU_Information(){
 	const uint8_t pid_disabled =
 			(inputRaw.io.ctrl_param.disablePID != 0U || SystemModel::PID.disable);
 	if(pid_disabled) {
-		// Send the PWM-based RPM estimate in the standard 0x5B8 fields.
+		// Send the BEMF-measured RPM in its unscaled motor-speed units.
 		rpm1 = (int16_t)lroundf(pPWM->rpm.f1);
 		rpm2 = (int16_t)lroundf(pPWM->rpm.f2);
 	}

@@ -547,8 +547,8 @@ void espCan::CAN_PUT_CommandEvt() {
     float r = (v - lo) / (hi - lo);
     return r < 0.0f ? 0.0f : (r > 1.0f ? 1.0f : r);
   };
-  const float ADC_THROT_MIN = 0.22f;
-  const float ADC_THROT_MAX = 0.74f;
+  const float ADC_THROT_MIN = 1200.0f / 4095.0f;
+  const float ADC_THROT_MAX = 3000.0f / 4095.0f;
   volume_throttle1 = remapADC(pRelay->adc_value1, ADC_THROT_MIN, ADC_THROT_MAX);
   volume_throttle2 = remapADC(pRelay->adc_value2, ADC_THROT_MIN, ADC_THROT_MAX);
   volume_limit     = pRelay->adc_value3;
