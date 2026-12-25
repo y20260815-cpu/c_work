@@ -10,6 +10,7 @@ idf_component_register(
         "uart/sweeper_uart.cpp"
         "lidar/lidar.cpp"
         "espnow/sweeper_espnow.cpp"
+        "camera/camera_vision.cpp"
     INCLUDE_DIRS
         "."
         "ui"
@@ -17,6 +18,7 @@ idf_component_register(
         "uart"
         "lidar"
         "espnow"
+        "camera"
     REQUIRES
         driver
         nvs_flash
@@ -31,13 +33,15 @@ idf_component_register(
         espressif__esp_lvgl_port
         ycb_lcd
         buzzer
+        input_manager
         esp_wifi
         esp_wifi_remote
         esp_hosted
+        espressif__esp_video
+        espressif__esp_cam_sensor
     EMBED_TXTFILES
         "test_pattern.txt"
         "ota_upload.html"
     EMBED_FILES
         "espnow/c6_espnow_relay.bin"
-        "ui/tracked_lidar_bg.rgb"
 )

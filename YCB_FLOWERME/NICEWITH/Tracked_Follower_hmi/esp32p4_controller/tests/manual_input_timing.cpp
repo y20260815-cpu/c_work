@@ -9,7 +9,7 @@ constexpr int run() {
             if(start.kind!=ManualPress::Hold || start.direction!=direction) return 1;
             if(p.update(1000+duration).kind!=ManualPress::None) return 2;
             auto stop=p.release(1000+duration,false);
-            if(stop.kind!=ManualPress::Stop || stop.direction!=direction) return 3;
+            if(stop.kind!=ManualPress::Release || stop.direction!=direction) return 3;
             if(p.release(1000+duration,false).kind!=ManualPress::None) return 4;
             p.begin(direction,1000);
             if(p.release(1001,true).kind!=ManualPress::Stop) return 5;

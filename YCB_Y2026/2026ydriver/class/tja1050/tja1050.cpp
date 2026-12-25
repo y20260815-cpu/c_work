@@ -244,4 +244,14 @@ void tja1050::HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *CanHandle)
 		  pDataClass->HOLD_Emergency = 1;
 	  }
   }
+  else if(RxHeader.StdId==CAN_ID_MANUAL_BRAKE){
+	  if(RxHeader.IDE == CAN_ID_STD && RxHeader.RTR == CAN_RTR_DATA
+			  && RxHeader.DLC == 2U && RxData[0] == 0xA5U && RxData[1] <= 1U) {
+		  manual_brake_request = RxData[1];
+		  manual_brake_rx_ms = HAL_GetTick();
+		  manual_brake_seen = 1U;
+	  } else {
+		  manual_brake_seen = 0U;
+	  }
+  }
 }

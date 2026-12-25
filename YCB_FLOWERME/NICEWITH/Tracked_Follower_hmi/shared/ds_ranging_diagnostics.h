@@ -8,6 +8,8 @@ struct DsRxDiagnostic {
     uint16_t first_path = 0, accumulated = 0;
     uint8_t ip_status = 0;
     int16_t clock_offset = 0;
+    int16_t sts_quality = 0;
+    bool sts_good = false;
     bool captured = false;
 };
 
@@ -46,11 +48,11 @@ inline int ds_format_rx(char *buffer, size_t size, const char *node,
                         const DsRxDiagnostic &d)
 {
     return snprintf(buffer,size,
-        "[DS_RX] node=%s peer=%04X seq=%u frame=%s captured=%u status=%08lX ip_status=%02X fp=%u peak=%lu power=%lu f1=%lu f2=%lu f3=%lu accum=%u clock_raw=%d\n",
+        "[DS_RX] node=%s peer=%04X seq=%u frame=%s captured=%u status=%08lX ip_status=%02X fp=%u peak=%lu power=%lu f1=%lu f2=%lu f3=%lu accum=%u clock_raw=%d sts_good=%u sts_quality=%d\n",
         node,peer,sequence,frame,d.captured,(unsigned long)d.status,d.ip_status,
         d.first_path,(unsigned long)d.peak,(unsigned long)d.power,
         (unsigned long)d.f1,(unsigned long)d.f2,(unsigned long)d.f3,
-        d.accumulated,d.clock_offset);
+        d.accumulated,d.clock_offset,d.sts_good,d.sts_quality);
 }
 
 inline DsRxDiagnostic ds_capture_rx(uint32_t status)

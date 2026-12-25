@@ -165,6 +165,16 @@ subsequent held/repeated frames only predict. Invalid geometry or expired
 data resets the filters. Session, installation and source changes reset all
 history. Filtered prediction does not bypass the 300ms dead-man checks.
 
+When a complete fit is rejected as `Uncertain` with angle sigma above 45° and
+the current A2-to-TAG slant range is at least 300cm, the controller may use
+the last valid angle for at most one second from the first qualifying sample.
+The displayed state is `이전각 유지`; the fallback does not refresh the valid
+measurement timer, and the pose becomes invalid when the hold expires.
+
+The sensor settings include a UWB follow-angle width. It defaults to 120°
+(±60°), uses the same 10°–360° range as the LiDAR detection-sector width, and
+the controller uses half of the configured width as its follow-angle limit.
+
 Raw ANCHORS and per-anchor captions remain measurements; POSE, UWB target
 distance/angle, BRIDGE association and motor control use final filter outputs.
 `UWB_FILTER` logs RF labels, diagnostic validity, correction/prediction,

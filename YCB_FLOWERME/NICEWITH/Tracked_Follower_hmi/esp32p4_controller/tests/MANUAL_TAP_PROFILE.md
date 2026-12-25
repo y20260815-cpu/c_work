@@ -1,5 +1,19 @@
 # Manual hold-to-run startup and handover
 
+Current policy: all manual and follow startup assistance is disabled, including
+straight driving, curved travel and pivots. No command floor or timed boost is
+applied. Touch/remote direction release uses the configured deceleration ramp;
+explicit STOP, lost-touch events, remote timeout and emergency stops still
+request zero immediately.
+Control menu 10 is solely the electromagnetic-brake delay (100..1000 ms),
+sent in 0x701 byte2 as milliseconds / 5; byte3 is 0 to retain model voltage.
+Control menu 17 caps all touch/remote manual outputs at 0..100%, including
+jogs; follow speed settings remain separate.
+P4 acceleration/deceleration settings drive the local Jerk-Limited ramp and
+are no longer transmitted as tagged CAN timing.
+These rules supersede the historical startup-boost and wire-timing descriptions
+below. See [current timing and limits](../main/can/DRIVE_TIMING.md).
+
 LCD direction press begins drive immediately; release/lost touch sends STOP.
 STOP bypasses the 100 ms CAN schedule and remains pending on TX failure.
 STM32 clears queued motion and startup assist, then applies its existing
@@ -10,12 +24,16 @@ straight (30%) or 1500 pivot (60%), retaining cruise if it is already higher.
 This command window is bounded to 600 ms and cancels on release/E-STOP.
 These are command units (2500 = full scale), not measured wheel RPM.
 
-Every hold-to-run phase uses CAN byte2=11 (1.1 s full-scale) and only the
-STM32 PWM ramp. ESP32 passes the target without a second ramp. Startup
-completion therefore cannot change an active curve duration from 1.1 s to
-2 s or repeatedly retarget it. A lower cruise target uses STM32 deceleration.
-Direction reversal retains the STM32 zero crossing and bridge settling.
-Legacy tap byte2=10 remains separate; non-manual default is 20.
+Manual and follow select their own configured acceleration/deceleration times.
+The P4 applies a Jerk-Limited ramp to ordinary movement targets and sends the
+same timing pair to the STM32 PWM ramp, so both layers shape the response.
+Startup-assist commands remain a separate path and retain the selected STM32
+timing; the P4 synchronizes its ramp state to the assisted command before
+transitioning to cruise. Explicit STOP/release and E-stop bypass the P4 ramp,
+while the STM32 continues to apply its voltage-aware deceleration. Reversals
+cross zero in the P4 command ramp and retain the STM32 bridge settling
+behavior. Validate the combined response at low speed before operating the
+vehicle.
 
 Estimated success requires two new samples 80..200 ms apart, after 200 ms:
 current peak at least 1 A and 0.5 A above baseline, then a drop of at least
@@ -32,8 +50,10 @@ behavior still requires vehicle testing on the actual surface.
 
 ## Automatic follow
 
-Follow uses the same evidence estimator and a single STM32 ramp (byte2=11)
-through startup/cruise. Straight/curved startup lasts at most 600 ms with a
+Follow uses the same evidence estimator. Startup assistance remains a separate
+command path through the STM32 PWM ramp; ordinary follow targets use both the
+P4 Jerk-Limited command ramp and the STM32 PWM ramp. Straight/curved startup
+lasts at most 600 ms with a
 30% command floor; opposite-sign pivot startup lasts at most 1000 ms with
 60%. Scale both wheels equally to retain curvature and zero wheel commands.
 Estimated success returns to the follow target early; expiry returns without
@@ -49,9 +69,9 @@ output and is not an obstacle-stop implementation. UART M-only commands
 without fresh D geometry cannot activate startup assist.
 
 Near-target speed limiting and STM32 reversal/braking remain active. Follow
-acceleration is now owned by STM32 rather than the previous ESP32 ramp.
-This is a bounded initial field-test profile, not terrain-adaptive current
-regulation or a guarantee of physical startup on loose ground.
+acceleration uses the configured P4 command ramp and the STM32 PWM ramp in
+series. This is a bounded initial field-test profile, not terrain-adaptive
+current regulation or a guarantee of physical startup on loose ground.
 
 ## Sustained pivot correction
 
@@ -71,7 +91,8 @@ Actual loaded pivot and heading overshoot need vehicle testing.
 ## Mode timing (supersedes fixed byte2=11 above)
 
 Manual uses UI 15/16 driving acceleration/deceleration; follow uses UI 06/05
-follow acceleration/deceleration. Startup and cruise share the selected timing.
+follow acceleration/deceleration. The selected timing pair remains consistent
+through startup/cruise; P4 command shaping applies to ordinary movement.
 See main/can/DRIVE_TIMING.md for the tagged, backward-compatible receiver format,
 full-scale timing convention, and retained voltage protection.
 

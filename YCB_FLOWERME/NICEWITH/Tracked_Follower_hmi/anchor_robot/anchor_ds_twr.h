@@ -126,12 +126,16 @@ static bool ds_receive(uint16_t peer, uint8_t function, uint8_t sequence,
 
 static void handle_ds_poll(uint16_t length)
 {
-    if (!uwb_sts_good()) return;
-    if (length != DS_DATA_LEN || rx_buffer[22] != DS_VERSION ||
-        read_u16_le(rx_buffer+5) != anchor_id) return;
+    ++poll_seen_count;
+    if (!uwb_sts_good()) { ++poll_reject_sts_count; return; }
+    if (length != DS_DATA_LEN) { ++poll_reject_length_count; return; }
+    if (rx_buffer[22] != DS_VERSION) { ++poll_reject_version_count; return; }
+    if (read_u16_le(rx_buffer+5) != anchor_id) {
+        ++poll_reject_destination_count; return;
+    }
     const uint16_t peer = read_u16_le(rx_buffer+7);
-    if (peer != 0 && peer != MASTER_ANCHOR_ID && peer != SLAVE_ANCHOR_ID) return;
-    if (peer == anchor_id) return;
+    if ((peer != 0 && peer != MASTER_ANCHOR_ID && peer != SLAVE_ANCHOR_ID) ||
+        peer == anchor_id) { ++poll_reject_peer_count; return; }
     const uint8_t sequence = rx_buffer[2];
     const bool capture_detail = millis()-ds_diagnostic_last_ms >= 500;
     if (capture_detail) ds_diagnostic_last_ms = millis();
@@ -143,18 +147,20 @@ static void handle_ds_poll(uint16_t length)
     const uint32_t scheduled = (last_rx_ts + (uint64_t)DS_REPLY_UUS*UUS_TO_DWT_TIME) >> 8;
     const uint32_t response_tx =
         (uint32_t)(((uint64_t)(scheduled & 0xFFFFFFFEUL) << 8) + TX_ANT_DLY);
-    uint8_t frame[DS_FRAME_LEN] = {};
+    uint8_t frame[DS_RESULT_FRAME_LEN] = {};
     ds_header(frame, peer, DS_RESPONSE, sequence); frame[22] = DS_VERSION;
     ac_put32(frame+10, poll_rx); ac_put32(frame+14, response_tx);
     diagnostic.poll_rx = poll_rx;
     diagnostic.response_tx = diagnostic.scheduled_tx = response_tx;
     dwt_setdelayedtrxtime(scheduled);
     ++poll_rx_count;
-    if (!ds_send(frame, sizeof(frame), DWT_START_TX_DELAYED)) {
+    if (!ds_send(frame, DS_FRAME_LEN, DWT_START_TX_DELAYED)) {
+        ++response_tx_fail_count;
         if (capture_detail) ds_queue_diagnostic(diagnostic);
         ++ds_failed;
         return;
     }
+    ++response_tx_ok_count;
     diagnostic.actual_tx = dwt_readtxtimestamplo32();
     diagnostic.tx_captured = true;
     if (!ds_receive(peer, DS_FINAL, sequence, DS_DATA_LEN)) {
@@ -163,6 +169,7 @@ static void handle_ds_poll(uint16_t length)
         return;
     }
     const uint32_t final_rx = (uint32_t)last_rx_ts;
+    ++final_rx_count;
     if (capture_detail) diagnostic.second_rx = ds_capture_rx(ds_last_rx_status);
     diagnostic.poll_tx = ac_get32(rx_buffer+10);
     diagnostic.response_rx = ac_get32(rx_buffer+14);
@@ -178,9 +185,18 @@ static void handle_ds_poll(uint16_t length)
     }
     frame[9] = DS_RESULT;
     ac_put32(frame+18, final_rx);
+    const ds_responder_counters_t counters = {
+        poll_rx_count, response_tx_ok_count, response_tx_fail_count,
+        final_rx_count, result_tx_ok_count, result_tx_fail_count,
+        rx_good_frame_count, poll_seen_count, poll_reject_sts_count,
+        poll_reject_length_count, poll_reject_version_count,
+        poll_reject_destination_count, poll_reject_peer_count, rx_error_count
+    };
+    memcpy(frame + DS_DATA_LEN, &counters, sizeof(counters));
     delayMicroseconds(DS_RESULT_TURNAROUND_US);
-    if (ds_send(frame, sizeof(frame), DWT_START_TX_IMMEDIATE)) ++ds_completed;
-    else ++ds_failed;
+    if (ds_send(frame, DS_RESULT_FRAME_LEN, DWT_START_TX_IMMEDIATE)) {
+        ++ds_completed; ++result_tx_ok_count;
+    } else { ++ds_failed; ++result_tx_fail_count; }
 }
 
 static uint16_t ds_measure(uint16_t peer)
@@ -202,7 +218,7 @@ static uint16_t ds_measure(uint16_t peer)
     ac_put32(frame+18, final_tx);
     dwt_setdelayedtrxtime(scheduled);
     if (!ds_send(frame, sizeof(frame), DWT_START_TX_DELAYED) ||
-        !ds_receive(peer, DS_RESULT, sequence, DS_DATA_LEN)) return 0;
+        !ds_receive(peer, DS_RESULT, sequence, DS_RESULT_DATA_LEN)) return 0;
     if (ac_get32(rx_buffer+10) != poll_rx || ac_get32(rx_buffer+14) != response_tx) return 0;
     const double distance = ds_distance_cm(poll_tx, (uint32_t)response_rx, final_tx,
         poll_rx, response_tx, ac_get32(rx_buffer+18));
@@ -252,8 +268,11 @@ static void handle_calibration(uint16_t length)
     if (request.request_id != calibration_cache.request_id) {
         calibration_cache = request;
         calibration_cache.type = AC_RESULT;
+        calibration_cache.valid_mask = 0;
+        const uint8_t pair_mask = ac_requested_pair_mask(&request);
         const uint32_t started = millis();
         for (int pair = 0; pair < 3; ++pair) {
+            if (!(pair_mask & (1U << pair))) continue;
             uint16_t values[AC_SAMPLES];
             uint8_t count = 0;
             for (int trial = 0; trial < AC_SAMPLES*2 && count < AC_SAMPLES; ++trial) {
@@ -267,11 +286,12 @@ static void handle_calibration(uint16_t length)
             }
             ac_summarize(&calibration_cache, pair, values, count);
         }
-        if (!ac_result_valid(&calibration_cache)) {
+        if (!ac_result_valid_for(&calibration_cache, pair_mask)) {
             calibration_cache.type = AC_FAILED;
             calibration_cache.error = 2;
             for (int pair = 0; pair < 3; ++pair)
-                if (calibration_cache.samples[pair] < AC_MIN_SAMPLES) calibration_cache.error = 1;
+                if ((pair_mask & (1U << pair)) &&
+                    calibration_cache.samples[pair] < AC_MIN_SAMPLES) calibration_cache.error = 1;
         }
         ac_seal(&calibration_cache);
         Serial.printf("[A0] CAL id=%lu type=%u 01=%u/%u 02=%u/%u 12=%u/%u\n",

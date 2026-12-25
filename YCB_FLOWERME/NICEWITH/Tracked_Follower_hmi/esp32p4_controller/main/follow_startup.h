@@ -10,8 +10,7 @@ struct FollowStartup {
     int last_left = 0, last_right = 0;
     static constexpr int sign(int value) { return (value > 0) - (value < 0); }
     constexpr bool update(unsigned long long now, int left, int right, bool allowed,
-                          int amps, int rpm_left, int rpm_right,
-                          unsigned long long pivot_window_us = 1000000) {
+                          int amps, int rpm_left, int rpm_right) {
         if (left == 0 && right == 0) {
             assist.cancel();
             if (!zero_tracking) { zero_tracking = true; zero_since = now; }
@@ -21,8 +20,9 @@ struct FollowStartup {
         zero_tracking = false;
         if (!allowed) { assist.cancel(); ready = false; return false; }
         const bool pivot = sign(left) * sign(right) < 0;
+        if (pivot) { assist.cancel(); ready = false; return false; }
         if (ready) {
-            ready = false; assist.begin(pivot ? pivot_window_us : 600000);
+            ready = false; assist.begin(600000);
             left_sign = sign(left); right_sign = sign(right);
             assist.evidence.reset(amps, rpm_left, rpm_right,
                                   left_sign, right_sign, true);
@@ -33,11 +33,12 @@ struct FollowStartup {
     }
     // Scale both sides equally, preserving curved-follow steering and zero wheels.
     static constexpr int command(int side, int left, int right) {
+        if (sign(left) * sign(right) < 0) return side;
         const int al = StartupEvidence::magnitude(left);
         const int ar = StartupEvidence::magnitude(right);
         const int maximum = al > ar ? al : ar;
         if (!maximum) return 0;
-        const int floor = sign(left) * sign(right) < 0 ? ManualStartup::PivotCommand : ManualStartup::StraightCommand;
+        const int floor = ManualStartup::StraightCommand;
         return maximum >= floor ? side : side * floor / maximum;
     }
     constexpr void noteCommand(int left, int right) {

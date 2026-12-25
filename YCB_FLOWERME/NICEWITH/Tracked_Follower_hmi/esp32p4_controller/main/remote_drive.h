@@ -2,6 +2,17 @@
 
 namespace RemoteDrive {
 struct Command { int left, right; bool valid; };
+constexpr Command limit(Command command, int maximum) {
+    if (maximum < 0) maximum = 0;
+    const int al = command.left < 0 ? -command.left : command.left;
+    const int ar = command.right < 0 ? -command.right : command.right;
+    const int peak = al > ar ? al : ar;
+    if (peak > maximum) {
+        command.left = command.left * maximum / peak;
+        command.right = command.right * maximum / peak;
+    }
+    return command;
+}
 // For a travelling turn, slow_percent is the inner-wheel output relative to
 // the outer wheel: +100=same direction/speed, 0=stopped, -100=full reverse.
 constexpr Command mix(unsigned keys, int rpm, int slow_percent = 50) {

@@ -50,6 +50,7 @@ class button {
 
   // 버튼 스캔
   void scan();
+  bool getBrakeReleaseInputs(BUTTON_STATE& state);
   // (debugPrintExpanderStatus removed)
 
   // 버튼 상태 확인
@@ -124,6 +125,10 @@ class button {
   uint32_t scanCounter;
   uint16_t expanderLogInterval;
   bool fnrNeutralObserved;
+  portMUX_TYPE brakeInputMux = portMUX_INITIALIZER_UNLOCKED;
+  BUTTON_STATE brakeInputState = {};
+  uint32_t brakeInputTime = 0;
+  bool brakeInputValid = false;
 
   // 설정 모드 진입용
   unsigned long tripleButtonPressStart;

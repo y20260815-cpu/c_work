@@ -10,7 +10,7 @@ void showScreen(bool maintenance);
 void requestFromSettings();
 bool settingsVisible();
 bool requested();
-void setDriveReady(bool ready);
+void setCanPaused(bool paused);
 bool restartDue();
 esp_err_t restartIntoUpdate();
 void finishBoot(bool healthy);

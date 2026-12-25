@@ -12,6 +12,11 @@ int main()
     p.request_id = 123; p.type = AC_REQUEST; ac_seal(&p);
     ac_packet_t decoded;
     assert(ac_decode((const uint8_t *)&p, sizeof(p), &decoded));
+    assert(ac_requested_pair_mask(&decoded) == AC_ALL_PAIRS_MASK);
+    p.valid_mask = AC_PAIR_01_MASK;
+    ac_seal(&p);
+    assert(ac_decode((const uint8_t *)&p, sizeof(p), &decoded));
+    assert(ac_requested_pair_mask(&decoded) == AC_PAIR_01_MASK);
     assert(!ac_decode((const uint8_t *)&p, sizeof(p)-1, &decoded));
     p.type = AC_RESULT; p.valid_mask = 7;
     for (int i = 0; i < 3; ++i) {
@@ -39,6 +44,21 @@ int main()
     ac_summarize(&summary, 0, samples, 12);
     assert(summary.distance_cm[0] == 100 && summary.spread_cm[0] == 4);
     assert(summary.valid_mask == 1 && summary.samples[0] == 12);
+    summary.type = AC_RESULT;
+    assert(ac_result_valid_for(&summary, AC_PAIR_01_MASK));
+    assert(!ac_result_valid(&summary));
+    auto legacy_pair = summary;
+    legacy_pair.type = AC_FAILED;
+    legacy_pair.error = 1;
+    legacy_pair.spread_cm[0] = 6;
+    assert(ac_pair01_result_applicable(&legacy_pair));
+    legacy_pair.error = 2;
+    assert(ac_pair01_result_applicable(&legacy_pair));
+    legacy_pair.samples[0] = 7;
+    assert(!ac_pair01_result_applicable(&legacy_pair));
+    legacy_pair.samples[0] = AC_MIN_SAMPLES;
+    legacy_pair.error = 4;
+    assert(!ac_pair01_result_applicable(&legacy_pair));
     ac_summarize(&summary, 1, samples, 7);
     assert(summary.valid_mask == 1);
     const uint16_t unstable[] = {80,100,100,100,100,100,100,120};

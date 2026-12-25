@@ -3,11 +3,16 @@ static_assert(DriveTiming::accelIndex(false)==6 && DriveTiming::decelIndex(false
               "Manual menu 15/16");
 static_assert(DriveTiming::accelIndex(true)==5 && DriveTiming::decelIndex(true)==4,
               "Follow menu 06/05");
-static_assert(DriveTiming::encode(0.5f)==5 && DriveTiming::encode(5.0f)==50 &&
-              DriveTiming::encode(1.2f)==12, "Menu timing encoding");
-static_assert(DriveTiming::valid(5,0x85) && DriveTiming::valid(50,0xb2), "Tagged timing");
-static_assert(!DriveTiming::valid(10,3) && !DriveTiming::valid(4,0x85) &&
-              !DriveTiming::valid(5,0x80) && !DriveTiming::valid(5,0xff), "Legacy and invalid frames");
+static_assert(DriveTiming::encodeBrakeDelay(100)==20 &&
+              DriveTiming::encodeBrakeDelay(200)==40 &&
+              DriveTiming::encodeBrakeDelay(300)==60 &&
+              DriveTiming::encodeBrakeDelay(1000)==200,
+              "0x701 byte2 matches STM32 raw times 5 ms");
+static_assert(DriveTiming::encodeBrakeDelay(0)==20 &&
+              DriveTiming::encodeBrakeDelay(1500)==200 &&
+              DriveTiming::encodeBrakeDelay(302)==60 &&
+              DriveTiming::encodeBrakeDelay(303)==61,
+              "Brake delay bounds and nearest 5 ms");
 constexpr bool decelerationTest() {
     for(unsigned raw=5;raw<=50;++raw) {
         float total=0;

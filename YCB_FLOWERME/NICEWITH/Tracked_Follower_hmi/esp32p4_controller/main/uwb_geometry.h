@@ -109,6 +109,152 @@ struct PlanarPose {
     float pair_scale = 1;
 };
 
+// Two-circle intersection between any two installed anchor positions, given
+// their measured (slant) ranges and the tag's height offset. Returns both
+// mirror-image candidates in the shared forward/right frame from
+// anchorLayout(); candidates are invalid if the measured ranges are not
+// geometrically consistent with the installed baseline (circles do not
+// meet).
+struct PairCandidates {
+    float forward_cm[2] = {}, right_cm[2] = {};
+    bool valid = false;
+};
+
+inline PairCandidates intersectPair(const AnchorPosition &a, const AnchorPosition &b,
+                                    float range_a_cm, float range_b_cm, float tag_height_cm)
+{
+    PairCandidates out;
+    const double df = b.forward_cm-a.forward_cm, dr = b.right_cm-a.right_cm;
+    const double baseline = std::hypot(df, dr);
+    if (baseline < 1.0 || !std::isfinite(range_a_cm) || !std::isfinite(range_b_cm) ||
+        range_a_cm <= 0 || range_b_cm <= 0 || range_a_cm > 32767 || range_b_cm > 32767)
+        return out;
+    const double height = tag_height_cm;
+    if (range_a_cm < std::fabs(height) || range_b_cm < std::fabs(height)) return out;
+    const double ra2 = range_a_cm*(double)range_a_cm-height*height;
+    const double rb2 = range_b_cm*(double)range_b_cm-height*height;
+    const double along = (ra2-rb2+baseline*baseline)/(2*baseline);
+    const double normal_squared = ra2-along*along;
+    if (normal_squared < -0.01) return out;
+    const double normal = std::sqrt(std::max(0.0, normal_squared));
+    const double uf = df/baseline, ur = dr/baseline;
+    const double base_f = a.forward_cm+along*uf, base_r = a.right_cm+along*ur;
+    out.forward_cm[0] = (float)(base_f-normal*ur); out.right_cm[0] = (float)(base_r+normal*uf);
+    out.forward_cm[1] = (float)(base_f+normal*ur); out.right_cm[1] = (float)(base_r-normal*uf);
+    out.valid = true;
+    return out;
+}
+
+// A0/A1 is always the preferred trilateration pair. If one of A0/A1 is
+// individually missing, falls back to A2 plus whichever of A0/A1 remains.
+struct PairSelection { int a = 0, b = 0, c = 0; bool have_c = false; bool valid = false; };
+inline PairSelection selectPair(unsigned mask)
+{
+    mask &= 7;
+    if ((mask & 3) == 3) return {0, 1, 2, bool(mask & 4), true}; // A0,A1 (+A2 to disambiguate)
+    if (mask & 4) {
+        if (mask & 1) return {0, 2, 1, false, true}; // A1 missing: A0+A2, no 3rd anchor left
+        if (mask & 2) return {1, 2, 0, false, true}; // A0 missing: A1+A2, no 3rd anchor left
+    }
+    return {};
+}
+
+struct PlanarFix {
+    float forward_candidates_cm[2] = {}, right_candidates_cm[2] = {};
+    bool candidates_valid = false;
+    // Best instantaneous front/rear guess (0 or 1, index into the
+    // candidates above). Always set when candidates_valid, even when not
+    // confident, so a caller never has to special-case "no guess".
+    int preferred_side = 0;
+    // True only when a third anchor's range decisively voted for
+    // preferred_side (margin beyond the 10 cm range-noise assumption).
+    // False for the 2-anchor "assume front" fallback, or when a third
+    // anchor is present but its vote could not discriminate - in both
+    // cases preferred_side is a guess that should not by itself be allowed
+    // to flip an already-established front/rear side (see
+    // Estimator::resolveFix() in uwb_ranging.h, which requires a confident
+    // vote to persist for >= 1 s before accepting a flip).
+    bool confident = false;
+};
+
+// Shared core: solve the preferred anchor pair (A0/A1, or A2 plus whichever
+// of A0/A1 remains), and report both mirror candidates plus which one this
+// single cycle's data would pick. Never commits to a side on its own -
+// that decision (with debounce) is the caller's job, since a flip here
+// swings both the reported bearing and distance by up to 180 degrees/ the
+// full baseline offset and must not be taken on a single noisy sample.
+inline PlanarFix resolvePlanarFix(const Installation &s, const float ranges[3], unsigned mask)
+{
+    PlanarFix fix;
+    const auto layout = anchorLayout(s);
+    if (!layout.valid) return fix;
+    const auto sel = selectPair(mask);
+    if (!sel.valid) return fix;
+    const auto cand = intersectPair(layout.anchors[sel.a], layout.anchors[sel.b],
+                                    ranges[sel.a], ranges[sel.b], s.tag_height_cm);
+    if (!cand.valid) return fix;
+    fix.candidates_valid = true;
+    fix.forward_candidates_cm[0] = cand.forward_cm[0]; fix.right_candidates_cm[0] = cand.right_cm[0];
+    fix.forward_candidates_cm[1] = cand.forward_cm[1]; fix.right_candidates_cm[1] = cand.right_cm[1];
+    if (sel.have_c && std::isfinite(ranges[sel.c]) && ranges[sel.c] > 0 && ranges[sel.c] <= 32767) {
+        const auto &pc = layout.anchors[sel.c];
+        const double height = s.tag_height_cm;
+        const auto predicted = [&](int i) {
+            const double df = cand.forward_cm[i]-pc.forward_cm, dr = cand.right_cm[i]-pc.right_cm;
+            return std::sqrt(df*df+dr*dr+height*height);
+        };
+        const double e0 = std::fabs(ranges[sel.c]-predicted(0));
+        const double e1 = std::fabs(ranges[sel.c]-predicted(1));
+        fix.preferred_side = e0 < e1 ? 0 : 1;
+        // Require separation beyond the existing 10 cm range-noise assumption.
+        fix.confident = std::fabs(e0-e1) > 10.0;
+    } else {
+        // No third anchor to vote with: assume the tag stays on the
+        // installation's known "front" side (larger forward_cm). Not
+        // confident - see the comment on PlanarFix::confident.
+        fix.preferred_side = cand.forward_cm[0] >= cand.forward_cm[1] ? 0 : 1;
+    }
+    return fix;
+}
+
+// Independent bearing resolver: reads forward_cm/right_cm from the shared,
+// continuously-updated (and front/rear-debounced - see
+// Estimator::resolveFix()) planar fix, not a one-shot raw packet, and
+// reports only the angle component.
+inline PlanarPose resolveAngle(float forward_cm, float right_cm, bool fix_valid)
+{
+    PlanarPose pose;
+    if (!fix_valid) { pose.status = ProjectionStatus::MissingRanges; return pose; }
+    const float distance = std::hypot(forward_cm, right_cm);
+    if (distance < 1.0f) { pose.status = ProjectionStatus::TooClose; return pose; }
+    pose.forward_cm = forward_cm;
+    pose.right_cm = right_cm;
+    pose.angle_deg = (float)(std::atan2(right_cm, forward_cm)*57.2957795);
+    pose.angle_error_deg = 10;
+    pose.valid = true;
+    pose.status = ProjectionStatus::Ok;
+    return pose;
+}
+
+// Independent distance resolver: same shared planar fix as resolveAngle()
+// above, computed by its own call (not derived from resolveAngle()'s
+// result), reporting only the distance component.
+inline PlanarPose resolveDistance(float forward_cm, float right_cm, bool fix_valid)
+{
+    PlanarPose pose;
+    if (!fix_valid) { pose.status = ProjectionStatus::MissingRanges; return pose; }
+    const float distance = std::hypot(forward_cm, right_cm);
+    if (distance < 1.0f) { pose.status = ProjectionStatus::TooClose; return pose; }
+    pose.forward_cm = forward_cm;
+    pose.right_cm = right_cm;
+    pose.distance_cm = distance;
+    pose.distance_error_cm = 10;
+    pose.valid = true;
+    pose.status = ProjectionStatus::Ok;
+    return pose;
+}
+
+
 constexpr int64_t kRangeReuseUs = 300000;
 
 struct RangeHistory {
@@ -342,6 +488,11 @@ inline ConstrainedFit fitRearRanges(const Installation &s, const float ranges[3]
         std::max(1.0, noise_cost)/information : INFINITY;
     const float angle_error = std::sqrt(variance)*180/pi;
     result.pose.angle_error_deg = angle_error;
+    // Kept at 45 deg to match holdUncertainAngle()'s re-engagement threshold
+    // in uwb_ranging.h (changing one without the other opens a gap where a
+    // pose is rejected but the hold-last-angle fallback never re-engages).
+    // Smoothing noisy-but-accepted bearings is instead handled by scaling the
+    // angle Kalman filter's measurement noise with angle_error_deg.
     if (!std::isfinite(angle_error) || angle_error > 45)
         return reject(ProjectionStatus::Uncertain);
     result.pose = {(float)(radius*std::cos(selected.angle)),

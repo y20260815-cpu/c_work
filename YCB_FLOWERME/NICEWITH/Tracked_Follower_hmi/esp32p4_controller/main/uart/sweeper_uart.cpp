@@ -52,8 +52,13 @@ bool SweeperUart::init(int rx_gpio, int tx_gpio, int baud, uart_port_t port)
 
     m_idx   = 0;
     m_ready = true;
-    ESP_LOGI(TAG, "UART%d ready: GPIO%d RX / GPIO%d TX @ %d baud",
-             (int)m_port, rx_gpio, tx_gpio, baud);
+    m_tx_enabled = tx_gpio != UART_PIN_NO_CHANGE;
+    if (m_tx_enabled) {
+        ESP_LOGI(TAG, "UART%d ready: GPIO%d RX / GPIO%d TX @ %d baud",
+                 (int)m_port, rx_gpio, tx_gpio, baud);
+    } else {
+        ESP_LOGI(TAG, "UART%d ready: GPIO%d RX only @ %d baud", (int)m_port, rx_gpio, baud);
+    }
     return true;
 }
 
@@ -177,7 +182,7 @@ SweeperUart::Frame SweeperUart::poll(TickType_t wait_ticks)
 
 bool SweeperUart::writeLine(const char *line)
 {
-    if (!m_ready || line == nullptr) return false;
+    if (!m_ready || !m_tx_enabled || line == nullptr) return false;
     const size_t length = strlen(line);
     return uart_write_bytes(m_port, line, length) == (int)length;
 }

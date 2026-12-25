@@ -7,7 +7,7 @@
 #include "esp_wifi.h"
 #include "esp_hosted_peer_data.h"
 #include "anchor_calibration_protocol.h"
-#include "tag_remote_v4.h"
+#include "tag_remote_v6.h"
 #include "cir_protocol.h"
 
 #define EZ_HOSTED_RX_MSG_ID     0x455A5258UL
@@ -17,16 +17,18 @@
 #define EZ_PACKET_V2_SIZE       24
 #define EZ_PACKET_V3_SIZE       sizeof(ezrt_packet_v3_t)
 #define EZ_PACKET_V4_SIZE       sizeof(ezrt_packet_v4_t)
+#define EZ_PACKET_V5_SIZE       sizeof(ezrt_packet_v5_t)
+#define EZ_PACKET_V6_SIZE       sizeof(ezrt_packet_v6_t)
 #define EZ_STATUS_SIZE          9
 #define EZ_CHANNEL              1
 
 typedef struct __attribute__((packed)) {
     uint8_t source_mac[6];
     int8_t rssi;
-    uint8_t packet[EZ_PACKET_V4_SIZE];
+    uint8_t packet[EZ_PACKET_V6_SIZE];
 } ez_relay_frame_t;
 
-_Static_assert(sizeof(ez_relay_frame_t) == 52, "EZRT v4 relay frame size");
+_Static_assert(sizeof(ez_relay_frame_t) == 193, "EZRT v6 relay frame size");
 
 static const char *TAG = "ez_espnow_relay";
 static atomic_uint radio_rx_count;
@@ -92,7 +94,8 @@ static void tag_recv_cb(const esp_now_recv_info_t *info,
     }
     if (!info || !data ||
         (len != EZ_PACKET_V1_SIZE && len != EZ_PACKET_V2_SIZE &&
-         len != EZ_PACKET_V3_SIZE && len != EZ_PACKET_V4_SIZE)) return;
+         len != EZ_PACKET_V3_SIZE && len != EZ_PACKET_V4_SIZE &&
+         len != EZ_PACKET_V5_SIZE && len != EZ_PACKET_V6_SIZE)) return;
     uint32_t magic = 0;
     memcpy(&magic, data, sizeof(magic));
     if (magic != EZ_PACKET_MAGIC) return;
@@ -109,6 +112,22 @@ static void tag_recv_cb(const esp_now_recv_info_t *info,
         memcpy(&packet, data, sizeof(packet));
         if (!ezrt_v4_valid(packet)) {
             ESP_LOGW(TAG, "Rejected EZRT v4 packet");
+            return;
+        }
+    }
+    if (len == EZ_PACKET_V5_SIZE) {
+        ezrt_packet_v5_t packet;
+        memcpy(&packet, data, sizeof(packet));
+        if (!ezrt_v5_valid(packet)) {
+            ESP_LOGW(TAG, "Rejected EZRT v5 packet");
+            return;
+        }
+    }
+    if (len == EZ_PACKET_V6_SIZE) {
+        ezrt_packet_v6_t packet;
+        memcpy(&packet, data, sizeof(packet));
+        if (!ezrt_v6_valid(packet)) {
+            ESP_LOGW(TAG, "Rejected EZRT v6 packet");
             return;
         }
     }
@@ -166,7 +185,7 @@ esp_err_t ez_espnow_relay_start(void)
         esp_now_deinit();
         return err;
     }
-    ESP_LOGI(TAG, "bidirectional ESP-NOW relay ready, channel=%d, EZRT v1/20B v2/24B v3/32B v4/45B", EZ_CHANNEL);
+    ESP_LOGI(TAG, "bidirectional ESP-NOW relay ready, channel=%d, EZRT v1/20B v2/24B v3/32B v4/45B v5/114B", EZ_CHANNEL);
     return ESP_OK;
 }
 

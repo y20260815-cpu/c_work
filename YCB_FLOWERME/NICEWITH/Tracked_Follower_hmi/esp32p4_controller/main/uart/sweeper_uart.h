@@ -82,6 +82,7 @@ public:
 private:
     uart_port_t m_port  = UART_NUM_1;
     bool        m_ready = false;
+    bool        m_tx_enabled = false;
     char        m_line[64] = {};
     uint8_t     m_idx   = 0;
 

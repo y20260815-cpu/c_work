@@ -28,7 +28,7 @@ public:
         KEY_MASK    = 0x3F,
     };
 
-    using Packet = TagRemoteProtocol::PacketV4;
+    using Packet = TagRemoteProtocol::PacketV5;
 
     struct Frame {
         bool valid = false;
@@ -81,7 +81,7 @@ private:
     uint16_t m_status_sequence = 0;
 };
 
-static_assert(sizeof(SweeperEspNow::Packet) == 45,
-              "TagRemotePacket v4 must stay C6-compatible at 45 bytes");
+static_assert(sizeof(SweeperEspNow::Packet) == 114,
+              "TagRemotePacket v5 must stay packed at 114 bytes");
 static_assert(sizeof(SweeperEspNow::StatusPacket) == 9,
               "FOLLOW status packet must stay packed at 9 bytes");

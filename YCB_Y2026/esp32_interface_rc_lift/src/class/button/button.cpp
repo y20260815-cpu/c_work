@@ -143,7 +143,11 @@ void button::scan() {
   // If expander present and initialized, read all ports once to avoid multiple I2C transactions
   if (pExpander && pExpander->isInitialized()) 
   {
-    lastExpanderPorts = pExpander->readPortsValue();
+    esp_err_t readResult = pExpander->readPorts(&lastExpanderPorts);
+    if (readResult != ESP_OK) {
+      printf("PCA9555: Failed to read ports: %s\r\n", esp_err_to_name(readResult));
+      lastExpanderPorts = 0xFFFF;
+    }
     scanCounter++;
     if (lastExpanderPorts != prevExpanderPorts || (scanCounter % expanderLogInterval) == 0) {
       // Serial.printf("RemoteButton: expander ports=0x%04X\r\n", (unsigned int)lastExpanderPorts);
@@ -177,11 +181,25 @@ void button::scan() {
     //   IOI_6 → 전자브레이크 해제, IOI_7 → 설정
     // ─────────────────────────────────────────────────────────
     gVehicleStatus.button_status.u16=_u16;
+    portENTER_CRITICAL(&brakeInputMux);
+    brakeInputState.u16 = _u16;
+    brakeInputTime = millis();
+    brakeInputValid = (readResult == ESP_OK);
+    portEXIT_CRITICAL(&brakeInputMux);
     //printf("button_status.u16=0x%04X\r\n",gVehicleStatus.button_status.u16);
   }
   // If PCA9555 not initialized, skip button scanning (retry task will initialize it)
   // 설정 모드 콤보 확인
   checkSettingsModeCombo();
+}
+
+bool button::getBrakeReleaseInputs(BUTTON_STATE& state) {
+  portENTER_CRITICAL(&brakeInputMux);
+  state = brakeInputState;
+  const uint32_t sampledAt = brakeInputTime;
+  const bool valid = brakeInputValid;
+  portEXIT_CRITICAL(&brakeInputMux);
+  return valid && (uint32_t)(millis() - sampledAt) <= 100U;
 }
 
 // Process button using already-read raw state (avoids extra I2C reads when using expander)

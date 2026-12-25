@@ -1,5 +1,7 @@
 // clang-format off
 #include "espCan.h"
+#include "speed_display.h"
+#include "fnr_drive_lock.h"
 #include <esp_err.h>
 #include <Preferences.h>
 
@@ -365,8 +367,8 @@ void espCan::handleResponseMessage(const twai_message_t& message) {
     gSpeedInfo.rpm1= rpm1;
     gSpeedInfo.rpm2= rpm2;
     can_recvFlag.u8 = message.data[7];
-    float avg_rpm = (fabsf((float)gSpeedInfo.rpm1) + fabsf((float)gSpeedInfo.rpm2)) * 0.5f;
-    float v = avg_rpm * (float)M_PI * WHEEL_DIAMETER_M / GEAR_RATIO_DEFAULT * 60.0f / 1000.0f * gCfg.velocity_K;
+    float display_rpm = SpeedDisplay::selectedRpm(rpm1, rpm2, gCfg.speedDisplaySource);
+    float v = display_rpm * (float)M_PI * WHEEL_DIAMETER_M / GEAR_RATIO_DEFAULT * 60.0f / 1000.0f * gCfg.velocity_K;
     //printf("@@@gSpeedInfo.velocity[%.2f]\r\n", v);
     gSystemFlag.emb = can_recvFlag.emb;
     gSystemFlag.bisang = can_recvFlag.bisang;
@@ -406,7 +408,12 @@ VEHICLE_ACTION espCan::getVehicleActionFromRF(VEHICLE_ACTION action, VEHICLE_ACT
 
 void espCan::CAN_PUT_CommandEvt() {
   const BUTTON_STATE bs = gVehicleStatus.button_status;
-  const bool fnrDriveStandby = gVehicleStatus.fnrDriveStandby;
+  static bool manualBrakeArmed = false;
+  static FnrDriveLock::State driveLock;
+  const bool fnrSelected = bs.ff || bs.rr;
+  if (!fnrSelected) driveLock = FnrDriveLock::State();
+  gVehicleStatus.fnrTimedStandby = driveLock.locked;
+  const bool fnrDriveStandby = gVehicleStatus.fnrDriveStandby || driveLock.locked;
   static bool liftUpLocked = true;
   static bool liftDownLocked = true;
   static bool remoteLiftUpLocked = true;
@@ -503,6 +510,7 @@ void espCan::CAN_PUT_CommandEvt() {
 
   // ── 설정 메뉴 표시 중: 차량 강제 정지 후 즉시 리턴 ──────────────
   if (gCfg.flag_button_state.drawing_setup) {
+    manualBrakeArmed = false;
     gKeyAction = MKEY_STOP;
     gVehicleStatus.liftCommandBits = 0;
     // 모터 정지 명령 전송
@@ -512,6 +520,8 @@ void espCan::CAN_PUT_CommandEvt() {
     stopBuf[6] = (stopToggle.u8 & 0xE3) | (bs.release_brake ? 0x04 : 0);
     stopBuf[7] = stopButton.u8;
     sendMessage(CAN_TX_PUT_CMD, stopBuf, 8);
+    const uint8_t manualBrake[] = {0xA5, 0};
+    sendMessage(CAN_TX_MANUAL_BRAKE, manualBrake, sizeof(manualBrake));
     return;
   }
   // ─────────────────────────────────────────────────────────────────
@@ -775,6 +785,20 @@ void espCan::CAN_PUT_CommandEvt() {
     else               canMotor2 = (int16_t)(canMotor2 * gCfg.driveTrim);
     trim_done:;
   }
+  driveLock = FnrDriveLock::update(driveLock, millis(), gCfg.driveLockMinutes,
+                                   fnrSelected, canMotor1 == 0 && canMotor2 == 0);
+  gVehicleStatus.fnrTimedStandby = driveLock.locked;
+  if (driveLock.locked) {
+    gSwitchNavi.forceStop();
+    canMotor1 = canMotor2 = 0;
+    _LeftMotor_velocity = _RightMotor_velocity = _limit_velocity = 0;
+    _my_toggle.jenhujin = 0;
+    _my_toggle.t_sw = 3;
+    if (!_my_button.emergency) {
+      actualAction = ACTION_STOP;
+      gVehicleStatus.vehicleStatus.vehicleAction = actualAction;
+    }
+  }
   buf[0] = HI_UINT16(canMotor1);
   buf[1] = LO_UINT16(canMotor1);
   buf[2] = barkeDelay;
@@ -800,6 +824,16 @@ void espCan::CAN_PUT_CommandEvt() {
   CAN_LOG(" ✅(3)actualAction[%d] [%s] speedx[%d]\r\n", actualAction, getVehicleActionString(actualAction), speedx);
   CAN_LOG("sendMessage _LeftMotor_velocity[%04d] _RightMotor_velocity[%04d] _limit_velocity[%04d] _my_toggle[%02X] _my_button[%02X] emergency=%d\r\n",  _LeftMotor_velocity, _RightMotor_velocity, _limit_velocity, _my_toggle.u8, _my_button.u8, _my_button.emergency); 
   sendMessage(CAN_TX_PUT_CMD, buf, 8);
+  BUTTON_STATE brakeInputs = {};
+  const bool brakeInputFresh = pButton && pButton->getBrakeReleaseInputs(brakeInputs);
+  const bool manualEligible = brakeInputFresh && !brakeInputs.ff && !brakeInputs.rr
+      && brakeInputs.emergency && !gSystemFlag.bisang && !remoteDriving
+      && canMotor1 == 0 && canMotor2 == 0;
+  if (!manualEligible) manualBrakeArmed = false;
+  else if (!brakeInputs.release_brake) manualBrakeArmed = true;
+  const uint8_t manualBrake[] = {0xA5,
+      static_cast<uint8_t>(manualEligible && manualBrakeArmed && brakeInputs.release_brake)};
+  sendMessage(CAN_TX_MANUAL_BRAKE, manualBrake, sizeof(manualBrake));
 
   // ── 누적 주행 시간 (PWM > 10 구간) ───────────────────────────────
   // PWM_DRIVE_THRESHOLD: 주행 중으로 인정할 최소 PWM 값

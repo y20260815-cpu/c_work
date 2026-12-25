@@ -238,6 +238,7 @@ typedef struct {
   BUTTON_STATE button_status;
   uint8_t liftCommandBits;  // CAN lift command: bit0=up, bit1=down
   bool fnrDriveStandby;     // cleared after FNR neutral is observed once after boot
+  bool fnrTimedStandby;     // idle timeout; cleared by FNR neutral
 } CAR_STATUS;
 
 typedef struct {
@@ -278,6 +279,8 @@ typedef struct
     // 속도검출
     // =============================
     float velocity_K;
+    uint8_t speedDisplaySource;
+    uint8_t driveLockMinutes;
     // =============================
     // 조이스틱
     // =============================

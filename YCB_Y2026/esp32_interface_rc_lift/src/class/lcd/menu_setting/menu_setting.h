@@ -18,6 +18,7 @@ struct SetupItemDef {
   bool        isInt;    // true → uint16_t 로 처리
   bool        hideVal;  // true → 값/프로그레스바 표시 안 함
   const char* labelAlt; // hideVal==true 일 때 OFF 상태 레이블 (nullptr이면 사용 안 함)
+  uint8_t*    pByteValue;
 };
 
 // ============================================================
@@ -28,7 +29,7 @@ struct SetupItemDef {
 // ============================================================
 class MenuSetting {
  public:
-  static const int ITEM_COUNT    = 26;  // 총 항목 수
+  static const int ITEM_COUNT    = 28;  // 총 항목 수
   static const int ITEMS_PER_PAGE = 5;  // 한 페이지에 표시할 항목 수
 
   MenuSetting();

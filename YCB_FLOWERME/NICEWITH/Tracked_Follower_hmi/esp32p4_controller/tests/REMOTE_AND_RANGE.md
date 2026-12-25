@@ -181,7 +181,7 @@ unchanged.
 
 Deployment: build C6 with `tools/build_c6_relay.ps1`, which updates
 `main/espnow/c6_espnow_relay.bin`, then build/flash P4. Its relay image
-revision 6 triggers the existing one-time onboard C6 OTA. The relay and P4
+revision 8 triggers the existing one-time onboard C6 OTA. The relay and P4
 accept v1/v2/v3 and v4; old C6 firmware cannot relay v4. Confirm OTA completion and
 fresh ANCHORS output before relying on tag data.
 

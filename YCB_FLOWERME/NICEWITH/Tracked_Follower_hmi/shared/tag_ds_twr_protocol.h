@@ -26,6 +26,28 @@
 #define DS_RX_TIMEOUT_UUS 5500
 #define DS_RESULT_TURNAROUND_US 400
 
+/* Appended to DS_RESULT so the initiator can distinguish a missed POLL from
+ * a lost RESPONSE/FINAL/RESULT.  TX-result counters describe completed prior
+ * exchanges because the current RESULT outcome is not known until after TX. */
+typedef struct __attribute__((packed)) {
+    uint32_t poll_rx;
+    uint32_t response_tx_ok;
+    uint32_t response_tx_fail;
+    uint32_t final_rx;
+    uint32_t result_tx_ok;
+    uint32_t result_tx_fail;
+    uint32_t rx_good_frame;
+    uint32_t poll_seen;
+    uint32_t reject_sts;
+    uint32_t reject_length;
+    uint32_t reject_version;
+    uint32_t reject_destination;
+    uint32_t reject_peer;
+    uint32_t rx_error;
+} ds_responder_counters_t;
+#define DS_RESULT_DATA_LEN (DS_DATA_LEN + sizeof(ds_responder_counters_t))
+#define DS_RESULT_FRAME_LEN (DS_RESULT_DATA_LEN + 2)
+
 /* A0 -> A1 pair command (AC_UWB_POLL), A1 -> A0 pair result
  * (AC_UWB_RESULT): request_id[10..13], pair[14]=2, trial[15],
  * peer[16..17]=0xA2, distance_cm[18..19] (zero=failed).

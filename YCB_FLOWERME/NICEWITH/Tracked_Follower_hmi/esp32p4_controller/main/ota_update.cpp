@@ -41,7 +41,7 @@ struct Status {
 };
 
 std::atomic_bool s_requested{false};
-std::atomic_bool s_drive_ready{false};
+std::atomic_bool s_can_paused{false};
 std::atomic_bool s_uploading{false};
 std::atomic_bool s_connecting{false};
 std::atomic_bool s_wifi_available{false};
@@ -207,8 +207,6 @@ esp_err_t uploadHandler(httpd_req_t *request)
 {
     if (!onLocalWifiSubnet(request))
         return reject(request, "403 Forbidden", "OTA is available only on the HMI Wi-Fi subnet.");
-    if (s_maintenance && !s_drive_ready.load())
-        return reject(request, "409 Conflict", "Waiting for fresh CAN zero-RPM feedback.");
     char content_type[48];
     if (httpd_req_get_hdr_value_str(request, "Content-Type", content_type,
                                     sizeof(content_type)) != ESP_OK ||
@@ -221,18 +219,17 @@ esp_err_t uploadHandler(httpd_req_t *request)
         return reject(request, "413 Content Too Large", "Invalid image size for the OTA slot.");
     if (!beginUpload())
         return reject(request, "409 Conflict", "Device busy: connecting, uploading or restarting.");
-    if (!s_maintenance) {
-        s_drive_ready.store(false);
-        s_requested.store(true);
-        message("Stopping drive before receiving firmware.");
-        const int64_t stop_deadline = esp_timer_get_time() + 5000000;
-        while (!s_drive_ready.load() && esp_timer_get_time() < stop_deadline)
-            vTaskDelay(pdMS_TO_TICKS(50));
-        if (!s_drive_ready.load()) {
-            s_requested.store(false);
-            s_uploading.store(false);
-            return reject(request, "409 Conflict", "CAN zero-RPM confirmation timed out.");
-        }
+    s_requested.store(true);
+    // Keep retries in OTA mode before asking for a fresh control-task acknowledgement.
+    s_can_paused.store(false);
+    message("Sending zero PWM and pausing CAN before receiving firmware.");
+    const int64_t pause_deadline = esp_timer_get_time() + 5000000;
+    while (!s_can_paused.load() && esp_timer_get_time() < pause_deadline)
+        vTaskDelay(pdMS_TO_TICKS(10));
+    if (!s_can_paused.load()) {
+        if (!s_maintenance) s_requested.store(false);
+        s_uploading.store(false);
+        return reject(request, "503 Service Unavailable", "Control task did not enter OTA mode.");
     }
 
     uint8_t buffer[4096];
@@ -244,13 +241,14 @@ esp_err_t uploadHandler(httpd_req_t *request)
     const int64_t deadline = esp_timer_get_time() + 300000000;
     esp_err_t err = ESP_OK;
     const char *failure = nullptr;
+    ESP_LOGI(TAG, "OTA receiving %u bytes; CAN processing paused",
+             static_cast<unsigned>(request->content_len));
     message("Receiving firmware. Do not switch off power.");
     portENTER_CRITICAL(&s_status_lock);
     s_status.progress = 0;
     portEXIT_CRITICAL(&s_status_lock);
 
     while (received < request->content_len) {
-        if (!s_drive_ready.load()) { failure = "CAN stop confirmation lost. Update aborted."; break; }
         if (esp_timer_get_time() >= deadline) { failure = "Upload time limit exceeded."; break; }
         const size_t wanted = begun
             ? std::min(sizeof(buffer), request->content_len - received)
@@ -297,13 +295,15 @@ esp_err_t uploadHandler(httpd_req_t *request)
     } else {
         err = esp_ota_end(handle);
         if (err != ESP_OK) failure = "Image validation failed. Previous firmware retained.";
-        else if (!s_drive_ready.load()) failure = "CAN stop confirmation lost. Previous firmware retained.";
         else {
             err = esp_ota_set_boot_partition(partition);
             if (err != ESP_OK) failure = "Cannot select new boot image.";
         }
     }
     if (failure) {
+        ESP_LOGW(TAG, "OTA aborted after %u/%u bytes: %s",
+                 static_cast<unsigned>(received),
+                 static_cast<unsigned>(request->content_len), failure);
         if (err != ESP_OK) ESP_LOGE(TAG, "OTA failed: %s", esp_err_to_name(err));
         if (!s_maintenance) s_requested.store(false);
         s_uploading.store(false);
@@ -534,9 +534,9 @@ void refreshScreen(lv_timer_t *)
     portEXIT_CRITICAL(&s_status_lock);
     setLabel(s_message, status.message);
     setLabel(s_address, status.address);
-    setLabel(s_drive_label, s_drive_ready.load()
-        ? "Drive stopped. Motion controls disabled."
-        : "Waiting for fresh CAN feedback: both motors must remain at 0 RPM.");
+    setLabel(s_drive_label, s_can_paused.load()
+        ? "CAN TX/RX paused. Motion controls disabled."
+        : "Preparing zero-PWM command and CAN pause.");
     if (s_progress) lv_bar_set_value(s_progress, status.progress, LV_ANIM_OFF);
     if (s_connect_button) {
         if (!s_wifi_available.load() || s_uploading.load() || s_connecting.load())
@@ -634,7 +634,7 @@ void exitEvent(lv_event_t *)
         ESP_LOGW(TAG, "Restart rejected during firmware upload");
         return;
     }
-    message("Returning to normal mode when the drive is stopped.");
+    message("Restarting into normal mode.");
 }
 
 lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, int width)
@@ -684,7 +684,7 @@ esp_err_t loadBootMode(bool &maintenance)
 }
 
 bool requested() { return s_requested.load(); }
-void setDriveReady(bool ready) { s_drive_ready.store(ready); }
+void setCanPaused(bool paused) { s_can_paused.store(paused); }
 bool restartDue()
 {
     portENTER_CRITICAL(&s_operation_lock);

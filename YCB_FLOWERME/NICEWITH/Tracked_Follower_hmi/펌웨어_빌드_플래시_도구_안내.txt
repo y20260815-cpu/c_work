@@ -1,0 +1,41 @@
+YCB 펌웨어 빌드 / 플래시 도구
+===============================
+
+실행 파일: YCB_Firmware_Manager.exe
+
+사용 방법
+1. 실행 파일을 현재 펌웨어 프로젝트 폴더에 둡니다.
+2. P4 / C6, Anchor, Tag 탭 중 하나를 선택합니다.
+3. 프로젝트와 연결된 UART 포트를 선택합니다.
+4. 빌드, 플래시 또는 빌드 + 플래시를 누릅니다.
+5. 플래시 작업은 확인창에서 대상 UART 포트를 확인한 뒤 시작됩니다.
+
+필요한 도구
+- ESP32-P4: ESP-IDF 설치 및 export.ps1 (IDF_PATH 또는 사용자 폴더의
+  esp-idf-v5.5.3 / esp-idf 경로를 검색합니다.)
+- Anchor / Tag: PlatformIO CLI
+- 프로젝트 폴더가 실행 파일과 같은 폴더에 있어야 합니다.
+
+Anchor는 GPIO로 A0/A1/A2 역할이 결정되는 anchor_robot 통합 펌웨어를 사용합니다.
+로그 창에서 명령 출력과 오류를 확인할 수 있습니다.
+ESP32-P4 빌드 파일은 esp32p4_controller\build 폴더에 생성됩니다.
+
+TAG Wi-Fi OTA
+- Tag 탭의 검색은 uwb-tag.local만 조회하여 TAG IP를 채웁니다.
+- 빌드: TAG 펌웨어만 빌드합니다.
+- 플래시: 기존 firmware.bin을 OTA로 전송합니다.
+- 빌드 + 플래시: 새 펌웨어를 빌드한 뒤 OTA로 전송합니다.
+- 최초 1회는 USB로 OTA 설정이 포함된 펌웨어를 설치해야 합니다.
+
+P4 Wi-Fi OTA
+- P4 검색 후 빌드, 기존 바이너리 플래시, 빌드 + 플래시를 선택할 수 있습니다.
+- 플래시는 esp32p4_controller\build\esp32p4_controller.bin을 사용합니다.
+- P4 빌드와 빌드 + 플래시는 C6 릴레이를 먼저 빌드하여 P4 이미지에 포함합니다.
+- P4가 시작될 때 내장 C6 버전이 다르면 C6를 자동 업데이트합니다.
+
+Anchor Wi-Fi OTA
+- A0/A1/A2를 선택하고 역할별 호스트명만 검색합니다.
+- 호스트명은 uwb-anchor-a0.local, uwb-anchor-a1.local,
+  uwb-anchor-a2.local입니다.
+- 세 Anchor에 같은 통합 바이너리를 각각 업데이트해야 합니다.
+- 최초 1회는 각 Anchor에 USB로 OTA 지원 펌웨어를 설치해야 합니다.

@@ -2,7 +2,7 @@
 
 // Pure timing logic; no LVGL or hardware dependencies.
 struct ManualPress {
-    enum Kind { None, Tap, Hold, Stop };
+    enum Kind { None, Tap, Hold, Stop, Release };
     struct Action { Kind kind; int direction; };
     static constexpr unsigned long long ShortUs = 300000;
     static constexpr unsigned long long LongUs = 600000;
@@ -16,10 +16,10 @@ struct ManualPress {
     }
     constexpr void cancel() { active = false; held = false; }
     constexpr Action update(unsigned long long) { return {None, 0}; }
-    constexpr Action release(unsigned long long, bool) {
+    constexpr Action release(unsigned long long, bool lost) {
         if (!active) return {None, 0};
         active = false; held = false;
-        return {Stop, direction};
+        return {lost ? Stop : Release, direction};
     }
 };
 

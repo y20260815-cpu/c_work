@@ -2,6 +2,8 @@
 #include "menu_setting.h"
 #include "../smLCD.h"
 #include "../../../inc/extern.h"
+#include "../../espCan/speed_display.h"
+#include "../../espCan/fnr_drive_lock.h"
 #include <Preferences.h>
 #include <math.h>
 
@@ -67,7 +69,7 @@
 #define DEF_BATT_WARN_DUR  30.0f  // 배터리 경고 지속 확인 시간 (sec)
 #define DEF_MOTOR_MIN_PWM  20.0f  // 모터 최소 구동 PWM 오프셋 (%)
 // ── 바퀴 파라미터 (RPM → km/h 변환) ─────────────────────────
-// velocity(km/h) = |avg_rpm| * π * WHEEL_DIAMETER_M / GEAR_RATIO * 60 / 1000
+// velocity(km/h) = selected_rpm * π * WHEEL_DIAMETER_M / GEAR_RATIO * 60 / 1000
 #define WHEEL_DIAMETER_M  0.25f   // 바퀴 지름 (m) — 필요 시 조정
 #define GEAR_RATIO        10.0f   // 감속비 — 필요 시 조정
 // ── EEPROM namespace ─────────────────────────────────────────
@@ -99,40 +101,37 @@ void MenuSetting::enter() {
   _resetHeldStartMs = 0;  // 진입 시 공장초기화 타이머 리셋
 }
 
-// ── 항목 테이블 초기화 (25항목) ──────────────────────────────
+// ── 항목 테이블 초기화 ──────────────────────────────────────
 void MenuSetting::_initItems() {
   //                label        min    max    step   pValue                         isInt  hideVal  labelAlt
-  // ── 페이지 1: 시스템 설정 (0~4) ──────────────────────────
   _items[ 0] = {"사용전압",   12.0f, 60.0f, 12.0f,  &gCfg.batt_voltage,            false, false,  nullptr};
-  _items[ 1] = {"후진경보 ON", 0.0f,  1.0f,  1.0f, (float*)&gCfg.reverseBuzzerEnable, true, true, "후진경보 OFF"};
-  _items[ 2] = {"경사각도",    1.0f, 45.0f,  1.0f,  &gCfg.tiltAlarm,               false, false,  nullptr};
-  _items[ 3] = {"경사경보 ON", 0.0f,  1.0f,  1.0f, (float*)&gCfg.tiltAlarmEnable,  true,  true,   "경사경보 OFF"};
-  _items[ 4] = {"P보정",   -180.0f,180.0f,  1.0f,  &gCfg.pitchOffset,              false, false,  nullptr};
-  // ── 페이지 2: 시스템 설정 이어서 + 온도 (5~9) ─────────────
-  _items[ 5] = {"R보정",   -180.0f,180.0f,  1.0f,  &gCfg.rollOffset,               false, false,  nullptr};
-  _items[ 6] = {"FET온도",   60.0f,120.0f,  5.0f,  &gCfg.MaxFetTemp,              false, false,  nullptr};
-  _items[ 7] = {"모터온도",  60.0f,120.0f,  5.0f,  &gCfg.MaxMotorTemp,            false, false,  nullptr};
-  _items[ 8] = {"전류",      50.0f,200.0f,  5.0f,  &gCfg.MaxCurrent,              false, false,  nullptr};
-  _items[ 9] = {"Expo",       1.0f,  4.0f,  0.1f,  &gCfg.expo,                    false, false,  nullptr};
-  // ── 페이지 3: 주행 설정 (10~14) ───────────────────────────
-  _items[10] = {"엑셀(sec)",  0.1f,  5.0f,  0.1f,  &gCfg.accelRate,               false, false,  nullptr};
-  _items[11] = {"디셀(sec)",  0.1f,  5.0f,  0.1f,  &gCfg.decelRate,               false, false,  nullptr};
-  _items[12] = {"회전(ms)", 200.0f,3000.0f,100.0f, (float*)&gCfg.spinHoldMs,       true,  false,  nullptr};
-  _items[13] = {"장애정지",   0.1f,  1.0f, 0.05f,  &gCfg.obstacleStopDist,         false, false,  nullptr};
-  _items[14] = {"장애경고",   0.5f,  3.0f,  0.1f,  &gCfg.obstacleSlowDist,         false, false,  nullptr};
-  // ── 페이지 4: 모터/방향 (15~19) ───────────────────────────
-  _items[15] = {"속도상수",   0.1f,  5.0f, 0.01f,  &gCfg.velocity_K,              false, false,  nullptr};
-  _items[16] = {"제동지연",   0.0f,1000.0f,50.0f,  &gCfg.brekeDelay,              false, false,  nullptr};
-  _items[17] = {"모터1 역방향",0.0f, 1.0f,  1.0f, (float*)&gCfg.motor1_reverse,    true,  true,   "모터1 정방향"};
-  _items[18] = {"모터2 역방향",0.0f, 1.0f,  1.0f, (float*)&gCfg.motor2_reverse,    true,  true,   "모터2 정방향"};
-  _items[19] = {"조향Trim",   -1.0f, 1.0f,  0.1f,  &gCfg.driveTrim,               false, false,  nullptr};
-  // ── 페이지 5: 배터리/IMU (20~24) ──────────────────────────
-  _items[20] = {"좌우반전",   0.0f,  1.0f,  1.0f, (float*)&gCfg.motorSwap,         true,  true,   "좌우정상"};
-  _items[21] = {"충전경고",   5.0f, 50.0f,  1.0f,  &gCfg.battWarnSoc,             false, false,  nullptr};
-  _items[22] = {"충전지속",  10.0f,120.0f, 10.0f,  &gCfg.battWarnDuration,         false, false,  nullptr};
-  _items[23] = {"볼륨옵셋",   5.0f, 50.0f,  1.0f,  &gCfg.motorMinPwm,             false, false,  nullptr};
-  _items[24] = {"IMU영점",    0.0f,  0.0f,  0.0f,  &_imuZeroDummy,                 false, true,   nullptr};
-  _items[25] = {"Tag 등록",   0.0f,  1.0f,  1.0f,  &remotePairActionDummy,         false, false,  nullptr};
+  _items[ 1] = {"주행장금",    0.0f,120.0f, 10.0f,  nullptr,                       false, false,  nullptr, &gCfg.driveLockMinutes};
+  _items[ 2] = {"후진경보 ON", 0.0f,  1.0f,  1.0f, (float*)&gCfg.reverseBuzzerEnable, true, true, "후진경보 OFF"};
+  _items[ 3] = {"경사각도",    1.0f, 45.0f,  1.0f,  &gCfg.tiltAlarm,               false, false,  nullptr};
+  _items[ 4] = {"경사경보 ON", 0.0f,  1.0f,  1.0f, (float*)&gCfg.tiltAlarmEnable,  true,  true,   "경사경보 OFF"};
+  _items[ 5] = {"P보정",   -180.0f,180.0f,  1.0f,  &gCfg.pitchOffset,              false, false,  nullptr};
+  _items[ 6] = {"R보정",   -180.0f,180.0f,  1.0f,  &gCfg.rollOffset,               false, false,  nullptr};
+  _items[ 7] = {"FET온도",   60.0f,120.0f,  5.0f,  &gCfg.MaxFetTemp,              false, false,  nullptr};
+  _items[ 8] = {"모터온도",  60.0f,120.0f,  5.0f,  &gCfg.MaxMotorTemp,            false, false,  nullptr};
+  _items[ 9] = {"전류",      50.0f,200.0f,  5.0f,  &gCfg.MaxCurrent,              false, false,  nullptr};
+  _items[10] = {"Expo",       1.0f,  4.0f,  0.1f,  &gCfg.expo,                    false, false,  nullptr};
+  _items[11] = {"엑셀(sec)",  0.1f,  5.0f,  0.1f,  &gCfg.accelRate,               false, false,  nullptr};
+  _items[12] = {"디셀(sec)",  0.1f,  5.0f,  0.1f,  &gCfg.decelRate,               false, false,  nullptr};
+  _items[13] = {"회전(ms)", 200.0f,3000.0f,100.0f, (float*)&gCfg.spinHoldMs,       true,  false,  nullptr};
+  _items[14] = {"장애정지",   0.1f,  1.0f, 0.05f,  &gCfg.obstacleStopDist,         false, false,  nullptr};
+  _items[15] = {"장애경고",   0.5f,  3.0f,  0.1f,  &gCfg.obstacleSlowDist,         false, false,  nullptr};
+  _items[16] = {"속도상수",   0.1f,  5.0f, 0.01f,  &gCfg.velocity_K,              false, false,  nullptr};
+  _items[17] = {"제동지연",   0.0f,1000.0f,50.0f,  &gCfg.brekeDelay,              false, false,  nullptr};
+  _items[18] = {"모터1 역방향",0.0f, 1.0f,  1.0f, (float*)&gCfg.motor1_reverse,    true,  true,   "모터1 정방향"};
+  _items[19] = {"모터2 역방향",0.0f, 1.0f,  1.0f, (float*)&gCfg.motor2_reverse,    true,  true,   "모터2 정방향"};
+  _items[20] = {"조향Trim",   -1.0f, 1.0f,  0.1f,  &gCfg.driveTrim,               false, false,  nullptr};
+  _items[21] = {"좌우반전",   0.0f,  1.0f,  1.0f, (float*)&gCfg.motorSwap,         true,  true,   "좌우정상"};
+  _items[22] = {"충전경고",   5.0f, 50.0f,  1.0f,  &gCfg.battWarnSoc,             false, false,  nullptr};
+  _items[23] = {"충전지속",  10.0f,120.0f, 10.0f,  &gCfg.battWarnDuration,         false, false,  nullptr};
+  _items[24] = {"볼륨옵셋",   5.0f, 50.0f,  1.0f,  &gCfg.motorMinPwm,             false, false,  nullptr};
+  _items[25] = {"IMU영점",    0.0f,  0.0f,  0.0f,  &_imuZeroDummy,                 false, true,   nullptr};
+  _items[26] = {"Tag 등록",   0.0f,  1.0f,  1.0f,  &remotePairActionDummy,         false, false,  nullptr};
+  _items[27] = {"속도표시",   0.0f,  2.0f,  1.0f,  nullptr,                       false, false,  nullptr, &gCfg.speedDisplaySource};
 }
 
 // ── 값 증감 헬퍼 ─────────────────────────────────────────────
@@ -168,7 +167,12 @@ void MenuSetting::_changeValue(int dir) {
 
   float delta = it.step * (float)dir;
 
-  if (it.isInt) {
+  if (it.pByteValue) {
+    int newVal = (int)*it.pByteValue + (int)delta;
+    if (newVal < (int)it.minVal) newVal = (int)it.minVal;
+    if (newVal > (int)it.maxVal) newVal = (int)it.maxVal;
+    *it.pByteValue = (uint8_t)newVal;
+  } else if (it.isInt) {
     if (it.maxVal <= 1.0f) {
       uint8_t* pU8 = (uint8_t*)it.pValue;
       int newVal = (int)*pU8 + (int)delta;
@@ -201,7 +205,14 @@ void MenuSetting::_changeValue(int dir) {
 
 // ── 값 포맷 헬퍼 (중복 제거용 내부 함수) ────────────────────
 static void _formatVal(const SetupItemDef& it, float val, char* buf, size_t sz) {
-  if (it.isInt) {
+  if (it.pByteValue == &gCfg.driveLockMinutes) {
+    if (val == 0) snprintf(buf, sz, "없음");
+    else snprintf(buf, sz, "%d분", (int)val);
+  } else if (it.pByteValue == &gCfg.speedDisplaySource) {
+    const char* label = val == SpeedDisplay::M2 ? "M2"
+                      : val == SpeedDisplay::Average ? "평균" : "M1";
+    snprintf(buf, sz, "%s", label);
+  } else if (it.isInt) {
     snprintf(buf, sz, "%d", (int)val);
   } else if (it.pValue == &remotePairActionDummy) {
 #ifndef OTA_WIFI_ONLY
@@ -317,7 +328,9 @@ void MenuSetting::_drawItem(int listPos, bool selected) {
 
   // ── ④ 값 계산 ─────────────────────────────────────────────
   float val;
-  if (it.isInt) {
+  if (it.pByteValue) {
+    val = (float)*it.pByteValue;
+  } else if (it.isInt) {
     if (it.maxVal <= 1.0f) val = (float)(*(uint8_t*)it.pValue);
     else                   val = (float)(*(uint16_t*)it.pValue);
   } else {
@@ -329,12 +342,14 @@ void MenuSetting::_drawItem(int listPos, bool selected) {
   _formatVal(it, val, vbuf, sizeof(vbuf));
 
   // ── ⑥ 값 출력 ────────────────────────────────────────────
-  _lcd->fillRect(ITEM_VAL_X, y + ITEM_TEXT_Y_OFF,
-                 SETUP_SCREEN_W - ITEM_VAL_X, 16, itemBg);
-  _lcd->draw16String(ITEM_VAL_X, y + ITEM_TEXT_Y_OFF, itemValue, itemBg, vbuf, 2, 0);
+  const int valueX = it.pByteValue == &gCfg.driveLockMinutes ? ITEM_VAL_X - 4 : ITEM_VAL_X;
+  _lcd->fillRect(valueX, y + ITEM_TEXT_Y_OFF,
+                 SETUP_SCREEN_W - valueX, 16, itemBg);
+  _lcd->draw16String(valueX, y + ITEM_TEXT_Y_OFF, itemValue, itemBg, vbuf, 2, 0);
 
   // ── ⑦ 프로그레스 바 ──────────────────────────────────────
-  _drawProgressBar(_lcd, y + ITEM_BAR_Y_OFF, val, it.minVal, it.maxVal, selected);
+  const int barY = y + ITEM_BAR_Y_OFF + (it.pByteValue == &gCfg.driveLockMinutes ? 4 : 0);
+  _drawProgressBar(_lcd, barY, val, it.minVal, it.maxVal, selected);
   _drawItemFocus(_lcd, y, selected);
 }
 
@@ -354,7 +369,9 @@ void MenuSetting::_drawItemValOnly(int listPos) {
 
   // ── 값 계산 ────────────────────────────────────────────────
   float val;
-  if (it.isInt) {
+  if (it.pByteValue) {
+    val = (float)*it.pByteValue;
+  } else if (it.isInt) {
     if (it.maxVal <= 1.0f) val = (float)(*(uint8_t*)it.pValue);
     else                   val = (float)(*(uint16_t*)it.pValue);
   } else {
@@ -364,12 +381,14 @@ void MenuSetting::_drawItemValOnly(int listPos) {
   // ── 값 포맷 & 출력 ────────────────────────────────────────
   char vbuf[24];
   _formatVal(it, val, vbuf, sizeof(vbuf));
-  _lcd->fillRect(ITEM_VAL_X, y + ITEM_TEXT_Y_OFF,
-                 SETUP_SCREEN_W - ITEM_VAL_X - 4, 16, itemBg);
-  _lcd->draw16String(ITEM_VAL_X, y + ITEM_TEXT_Y_OFF, itemValue, itemBg, vbuf, 2, 0);
+  const int valueX = it.pByteValue == &gCfg.driveLockMinutes ? ITEM_VAL_X - 4 : ITEM_VAL_X;
+  _lcd->fillRect(valueX, y + ITEM_TEXT_Y_OFF,
+                 SETUP_SCREEN_W - valueX - 4, it.pByteValue ? 32 : 16, itemBg);
+  _lcd->draw16String(valueX, y + ITEM_TEXT_Y_OFF, itemValue, itemBg, vbuf, 2, 0);
 
   // ── 프로그레스 바 갱신 ─────────────────────────────────────
-  _drawProgressBar(_lcd, y + ITEM_BAR_Y_OFF, val, it.minVal, it.maxVal, false);
+  const int barY = y + ITEM_BAR_Y_OFF + (it.pByteValue == &gCfg.driveLockMinutes ? 4 : 0);
+  _drawProgressBar(_lcd, barY, val, it.minVal, it.maxVal, false);
 }
 
 // ── 구분선 그리기 ─────────────────────────────────────────────
@@ -536,6 +555,8 @@ void MenuSetting::saveSettings() {
   Preferences prefs;
   prefs.begin(NVS_NS, false);
   prefs.putFloat("battVolt",   gCfg.batt_voltage);
+  const bool driveLockSaved = prefs.putUChar("driveLockMin", gCfg.driveLockMinutes) == sizeof(gCfg.driveLockMinutes);
+  if (!driveLockSaved) printf("[MenuSetting] ERROR: failed to save drive lock timeout\r\n");
   prefs.putFloat("maxFetT",    gCfg.MaxFetTemp);
   prefs.putFloat("maxMotT",    gCfg.MaxMotorTemp);
   prefs.putFloat("maxCurr",    gCfg.MaxCurrent);
@@ -546,6 +567,8 @@ void MenuSetting::saveSettings() {
   prefs.putFloat("obstStop",   gCfg.obstacleStopDist);
   prefs.putFloat("obstSlow",   gCfg.obstacleSlowDist);
   prefs.putFloat("velocityK",  gCfg.velocity_K);
+  const bool speedSourceSaved = prefs.putUChar("speedSource", gCfg.speedDisplaySource) == sizeof(gCfg.speedDisplaySource);
+  if (!speedSourceSaved) printf("[MenuSetting] ERROR: failed to save speed source\r\n");
   prefs.putFloat("brkDelay",   gCfg.brekeDelay);
   prefs.putFloat("pitchAlm",   gCfg.tiltAlarm);
   prefs.putFloat("rollAlm",    gCfg.tiltAlarm);
@@ -561,7 +584,7 @@ void MenuSetting::saveSettings() {
   prefs.putFloat("battWarnDur", gCfg.battWarnDuration);
   prefs.putFloat("motMinPwm",   gCfg.motorMinPwm);
   prefs.end();
-  printf("[MenuSetting] 설정 저장 완료\r\n");
+  if (speedSourceSaved && driveLockSaved) printf("[MenuSetting] 설정 저장 완료\r\n");
 }
 
 // ── EEPROM 로드 ───────────────────────────────────────────────
@@ -575,6 +598,11 @@ void MenuSetting::loadSettings() {
     return;
   }
   gCfg.batt_voltage     = prefs.getFloat("battVolt",    DEF_BATT_VOLTAGE);
+  gCfg.driveLockMinutes = prefs.getUChar("driveLockMin", 0);
+  if (!FnrDriveLock::validMinutes(gCfg.driveLockMinutes)) {
+    printf("[MenuSetting] invalid drive lock timeout %u; disabled\r\n", (unsigned)gCfg.driveLockMinutes);
+    gCfg.driveLockMinutes = 0;
+  }
   gCfg.MaxFetTemp       = prefs.getFloat("maxFetT",     DEF_MAX_FET_TEMP);
   gCfg.MaxMotorTemp     = prefs.getFloat("maxMotT",     DEF_MAX_MOTOR_TEMP);
   gCfg.MaxCurrent       = prefs.getFloat("maxCurr",     DEF_MAX_CURRENT);
@@ -585,6 +613,11 @@ void MenuSetting::loadSettings() {
   gCfg.obstacleStopDist = prefs.getFloat("obstStop",    DEF_OBST_STOP);
   gCfg.obstacleSlowDist = prefs.getFloat("obstSlow",    DEF_OBST_SLOW);
   gCfg.velocity_K       = prefs.getFloat("velocityK",   DEF_VELOCITY_K);
+  gCfg.speedDisplaySource = prefs.getUChar("speedSource", SpeedDisplay::M1);
+  if (!SpeedDisplay::isValid(gCfg.speedDisplaySource)) {
+    printf("[MenuSetting] invalid speed source %u; using M1\r\n", (unsigned)gCfg.speedDisplaySource);
+    gCfg.speedDisplaySource = SpeedDisplay::M1;
+  }
   gCfg.brekeDelay       = prefs.getFloat("brkDelay",    DEF_BRAKE_DELAY);
   gCfg.tiltAlarm        = prefs.getFloat("rollAlm",     DEF_TILT_ALARM);
   gCfg.tiltAlarmEnable  = prefs.getUChar("tiltAlmEn",   (uint8_t)DEF_TILT_ALARM_EN);
@@ -605,6 +638,7 @@ void MenuSetting::loadSettings() {
 // ── 기본값 복원 ───────────────────────────────────────────────
 void MenuSetting::resetToDefaults() {
   gCfg.batt_voltage     = DEF_BATT_VOLTAGE;
+  gCfg.driveLockMinutes = 0;
   gCfg.MaxFetTemp       = DEF_MAX_FET_TEMP;
   gCfg.MaxMotorTemp     = DEF_MAX_MOTOR_TEMP;
   gCfg.MaxCurrent       = DEF_MAX_CURRENT;
@@ -615,6 +649,7 @@ void MenuSetting::resetToDefaults() {
   gCfg.obstacleStopDist = DEF_OBST_STOP;
   gCfg.obstacleSlowDist = DEF_OBST_SLOW;
   gCfg.velocity_K       = DEF_VELOCITY_K;
+  gCfg.speedDisplaySource = SpeedDisplay::M1;
   gCfg.brekeDelay       = DEF_BRAKE_DELAY;
   gCfg.tiltAlarm        = DEF_TILT_ALARM;
   gCfg.tiltAlarmEnable  = (uint8_t)DEF_TILT_ALARM_EN;

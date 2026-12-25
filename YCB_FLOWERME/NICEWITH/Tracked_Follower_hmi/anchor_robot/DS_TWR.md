@@ -18,7 +18,8 @@ P4 installation-constrained distance correction does not change this responder
 protocol or anchor timestamps. TAG continues to calculate and forward RAW
 DS-TWR ranges; P4 applies the saved installation dimensions after reception.
 No anchor firmware update is required for that P4 policy. Anchor Wi-Fi OTA
-is not implemented; flashing an anchor requires its USB connection.
+uses the role-specific hostnames `uwb-anchor-a0.local`, `uwb-anchor-a1.local`
+and `uwb-anchor-a2.local`. The first OTA-capable image still requires USB.
 
 ## Ranging diagnostics (built, not flashed)
 

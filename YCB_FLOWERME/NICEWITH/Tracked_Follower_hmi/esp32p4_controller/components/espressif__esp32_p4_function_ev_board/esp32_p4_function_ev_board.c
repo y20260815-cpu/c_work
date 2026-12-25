@@ -35,6 +35,8 @@
 #include "esp_lcd_touch_gt911.h"
 #include "bsp_err_check.h"
 #include "esp_codec_dev_defaults.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
  
 
 static const char *TAG = "ESP32_P4_EV";
@@ -58,6 +60,51 @@ static bsp_lcd_handles_t disp_handles;
 static esp_ldo_channel_handle_t disp_phy_pwr_chan = NULL;
 static esp_lcd_touch_handle_t tp = NULL;
 static esp_lcd_panel_io_handle_t tp_io_handle = NULL;
+#if (BSP_CONFIG_NO_GRAPHIC_LIB == 0)
+typedef struct {
+    uint16_t x[CONFIG_ESP_LCD_TOUCH_MAX_POINTS];
+    uint16_t y[CONFIG_ESP_LCD_TOUCH_MAX_POINTS];
+    uint8_t count;
+} bsp_touch_snapshot_t;
+
+extern void sweeper_touch_control_keys(const uint16_t *x, const uint16_t *y,
+                                       uint8_t count) __attribute__((weak));
+static bsp_touch_snapshot_t touch_snapshot;
+static portMUX_TYPE touch_snapshot_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void bsp_touch_input_task(void *arg)
+{
+    (void)arg;
+    TickType_t wake_tick = xTaskGetTickCount();
+    esp_lcd_touch_point_data_t points[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
+    uint16_t x[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
+    uint16_t y[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
+
+    for (;;) {
+        uint8_t count = 0;
+        esp_err_t err = esp_lcd_touch_read_data(tp);
+        if (err == ESP_OK)
+            err = esp_lcd_touch_get_data(tp, points, &count,
+                                         CONFIG_ESP_LCD_TOUCH_MAX_POINTS);
+        if (err != ESP_OK) count = 0;
+        for (uint8_t i = 0; i < count; ++i) {
+            x[i] = points[i].x;
+            y[i] = points[i].y;
+        }
+        if (sweeper_touch_control_keys)
+            sweeper_touch_control_keys(x, y, count);
+
+        portENTER_CRITICAL(&touch_snapshot_mux);
+        if (count) {
+            memcpy(touch_snapshot.x, x, count * sizeof(x[0]));
+            memcpy(touch_snapshot.y, y, count * sizeof(y[0]));
+        }
+        touch_snapshot.count = count;
+        portEXIT_CRITICAL(&touch_snapshot_mux);
+        vTaskDelayUntil(&wake_tick, pdMS_TO_TICKS(10));
+    }
+}
+#endif
 
 /* Can be used for `i2s_std_gpio_config_t` and/or `i2s_std_config_t` initialization */
 #define BSP_I2S_GPIO_CFG       \
@@ -825,16 +872,19 @@ extern bool sweeper_touch_points(const uint16_t *x, const uint16_t *y,
                                  uint8_t count) __attribute__((weak));
 static void bsp_multitouch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    (void)indev;
-    esp_lcd_touch_point_data_t points[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
+    if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER)
+        lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    data->continue_reading = false;
     uint16_t x[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
     uint16_t y[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {0};
-    uint8_t count = 0;
-    esp_err_t err = esp_lcd_touch_read_data(tp);
-    if (err == ESP_OK)
-        err = esp_lcd_touch_get_data(tp, points, &count, CONFIG_ESP_LCD_TOUCH_MAX_POINTS);
-    if (err != ESP_OK) count = 0; /* Input error releases held drive keys. */
-    for (uint8_t i = 0; i < count; ++i) { x[i] = points[i].x; y[i] = points[i].y; }
+    uint8_t count;
+    portENTER_CRITICAL(&touch_snapshot_mux);
+    count = touch_snapshot.count;
+    if (count) {
+        memcpy(x, touch_snapshot.x, count * sizeof(x[0]));
+        memcpy(y, touch_snapshot.y, count * sizeof(y[0]));
+    }
+    portEXIT_CRITICAL(&touch_snapshot_mux);
     const bool consumed = sweeper_touch_points && sweeper_touch_points(x, y, count);
     data->state = (!consumed && count) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (!consumed && count) { data->point.x = x[0]; data->point.y = y[0]; }
@@ -853,6 +903,11 @@ static lv_indev_t *bsp_display_indev_init(lv_display_t *disp)
 
     lv_indev_t *indev = lvgl_port_add_touch(&touch_cfg);
     if (indev) {
+        if (xTaskCreate(bsp_touch_input_task, "touch_input", 3072, NULL, 5, NULL) != pdPASS) {
+            ESP_LOGE(TAG, "Touch input task creation failed");
+            return NULL;
+        }
+        lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
         lv_indev_set_read_cb(indev, bsp_multitouch_read);
         lv_indev_set_mode(indev, LV_INDEV_MODE_TIMER);
     }

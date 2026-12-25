@@ -129,7 +129,7 @@ bool SweeperEspNow::init()
         ESP_LOGE(TAG, "CIR callback failed: %s", esp_err_to_name(err));
         return false;
     }
-    ESP_LOGI(TAG, "C6 ESP-NOW relay ready (EZRT v1/20B v2/24B v3/32B v4/45B, CIR v1)");
+    ESP_LOGI(TAG, "C6 ESP-NOW relay ready (EZRT v1/20B v2/24B v3/32B v4/45B v5/114B, CIR v1)");
     return true;
 }
 

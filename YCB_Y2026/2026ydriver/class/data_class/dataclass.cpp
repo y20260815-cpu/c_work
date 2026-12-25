@@ -830,6 +830,7 @@ void data_class::can_process_routine()
 void data_class::one_millisec_routine()
 {
 	if(HOLD_Emergency) {
+		manual_brake_state = {false, false};
 		HAL_GPIO_WritePin(pSD_GPIO_Port, pSD_Pin, GPIO_PIN_RESET);
 		HAL_GPIO_WritePin(pRY3_GPIO_Port, pRY3_Pin, GPIO_PIN_RESET);
 		return;
@@ -890,10 +891,13 @@ void data_class::ten_millisec_routine()
 		write_can_relays(0);
 		HAL_GPIO_WritePin(pSD_GPIO_Port, pSD_Pin, GPIO_PIN_RESET);
 		HAL_GPIO_WritePin(pRY3_GPIO_Port, pRY3_Pin, GPIO_PIN_RESET);
+		pPWM->Measure_BEMF_BridgeDisabled();
 		return;
 	}
 	if(!drive_mode_storage_ok || !PWR_ON_Flg) {
+		manual_brake_state = {false, false};
 		write_can_relays(0);
+		pPWM->Measure_BEMF_BridgeDisabled();
 		return;
 	}
 #if SHUNT_OC_ENABLE
@@ -915,12 +919,15 @@ void data_class::ten_millisec_routine()
 #endif
 	//update_current();
 	if(over_current_protect) {
+		manual_brake_state = {false, false};
 		if(pFND595 != 0) pFND595->PrintDigit(ERROR_CODE_9_OVER_CURRENT);
+		pPWM->Measure_BEMF_BridgeDisabled();
 		return;
 	}
 
 #if WCS1600
 	if(over_current_retry_wait_10ms_cnt > 0) {
+		manual_brake_state = {false, false};
 		force_pwm_off_for_over_current();
 		if(pFND595 != 0) pFND595->PrintDigit(ERROR_CODE_9_OVER_CURRENT);
 		over_current_retry_wait_10ms_cnt--;
@@ -956,6 +963,7 @@ void data_class::ten_millisec_routine()
 #endif
 
 	if(fet_temp_protect) {
+		manual_brake_state = {false, false};
 		if(pFND595 != 0) pFND595->PrintDigit(ERROR_CODE_3_FET_OVER_TEMPERATURE);
 		force_pwm_off_for_over_current();
 		return;
@@ -1059,13 +1067,25 @@ void data_class::ten_millisec_routine()
 	write_can_relays(relay_command);
 	pSpary = (relay_command >> 3) & 1U;
 
-	// Automatic source-PWM timing owns pRY3. A stale/manual CAN relay bit must
-	// not keep the brake released after the configured delay expires.
-	const bool brake_release = !pPWM->brake_on_flag;
-	if(PWR_ON_Flg && brake_release)
+	const uint32_t manual_primask = __get_PRIMASK();
+	__disable_irq();
+	const uint8_t manual_seen = pCAN->manual_brake_seen;
+	const uint8_t manual_request = pCAN->manual_brake_request;
+	const uint32_t manual_rx_ms = pCAN->manual_brake_rx_ms;
+	const bool latest_zero = vcu_sdu.LeftMotor_velocity == 0
+			&& vcu_sdu.RightMotor_velocity == 0 && !vcu_sdu.ctrl_param.emergency;
+	const bool manual_fresh = manual_seen && (uint32_t)(HAL_GetTick() - manual_rx_ms) <= 100U;
+	const bool manual_eligible = can_relay_control && PWR_ON_Flg && !HOLD_Emergency
+			&& pPWM->brake_on_flag && latest_zero && source_pwm_zero
+			&& inputRaw.target_pwm.f1 == 0.0f && inputRaw.target_pwm.f2 == 0.0f;
+	manual_brake_state = ManualBrakeControl::update(manual_brake_state,
+			manual_fresh, manual_eligible, manual_request != 0U);
+	const bool brake_release = !pPWM->brake_on_flag || manual_brake_state.release;
+	if(PWR_ON_Flg && !HOLD_Emergency && brake_release)
 		HAL_GPIO_WritePin(pRY3_GPIO_Port, pRY3_Pin, GPIO_PIN_SET);
 	else
 		HAL_GPIO_WritePin(pRY3_GPIO_Port, pRY3_Pin, GPIO_PIN_RESET);
+	__set_PRIMASK(manual_primask);
 }
 
 void data_class::hnd_millisec_routine(){

@@ -1,0 +1,43 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/CMakeFiles/bootloader"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/CMakeFiles/bootloader.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/CMakeFiles/bootloader-complete.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-build.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-configure.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-download.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-install.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-mkdir.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-patch.rule"
+		},
+		{
+			"file" : "C:/c_work/YCB_FLOWERME/NICEWITH/Tracked_Follower_hmi/.build_p4_diag/bootloader-prefix/src/bootloader-stamp/bootloader-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"bootloader"
+		],
+		"name" : "bootloader"
+	}
+}

@@ -46,5 +46,11 @@ int main()
     assert(!clock.observe(sample, 2100000));
     assert(clock.sampled_us == 2000000 && clock.fresh(2300000));
     assert(!clock.fresh(2300001));
+    clock = {};
+    sample.version = EZRT_V5_VERSION;
+    sample.measurement_sequence = 2;
+    sample.measurement_age_ms = 5;
+    assert(clock.observe(sample, 3000000));
+    assert(clock.sampled_us == 2995000);
     std::puts("measurement_clock PASS");
 }

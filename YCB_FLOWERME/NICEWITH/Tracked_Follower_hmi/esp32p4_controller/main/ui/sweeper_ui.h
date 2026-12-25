@@ -46,6 +46,7 @@ typedef enum {
     CMD_SETTINGS,
     CMD_TAP_FORWARD, CMD_TAP_REVERSE, CMD_TAP_LEFT, CMD_TAP_RIGHT,
     CMD_FORWARD_LEFT, CMD_FORWARD_RIGHT, CMD_REVERSE_LEFT, CMD_REVERSE_RIGHT,
+    CMD_MANUAL_RELEASE,
 } control_cmd_t;
 
 /* ═══════════════════════════════════════════════════════════
@@ -64,6 +65,7 @@ typedef struct {
     float uwb_angle_deg;
     bool uwb_pose_valid;
     bool uwb_pose_estimated;     /* Two fresh anchors, bounded by last complete fix */
+    bool uwb_angle_held;
     bool target_pose_corrected;
     bool target_ranges_held;
     bool target_geometry_shadow; /* direction line: branch selected by history */
@@ -93,6 +95,8 @@ typedef struct {
     bool          follow_enabled;
     uint8_t       lift_bits;  /* Queued 0x701 data[6]: up=0x08, down=0x10 */
     bool          lidar_ok;
+    bool          uwb_two_anchor_mode;
+    int64_t       uwb_pair_sample_us;
     uint16_t      lidar_distance_mm[36]; /* 10-degree sectors, 0 = no data */
     uint8_t       lidar_confidence[36];
     uint16_t      lidar_nearest_mm;
@@ -108,6 +112,11 @@ typedef struct {
     uint16_t      remote_age_ms;       /* Last Tag ESP-NOW packet age */
     uint8_t       remote_keys;         /* F/R/L/R/STOP/ESTOP bits */
     int8_t        remote_rssi;
+    uint8_t       pca_input_bits;      /* bit0=F,1=R; bits2/3=GPIO3/4 turn switches */
+    bool          pca_emergency;       /* PCA9555 IN4 E-stop key currently active */
+    bool          estop_hold;          /* key E-stop held until STM32 reports clear */
+    float         adc_norm1;           /* ADS1115 AN1 normalized 0.00~1.00 (thumb throttle) */
+    float         adc_norm2;           /* ADS1115 AN2 normalized 0.00~1.00 (manual speed limit) */
 } robot_t;
 
 /* ═══════════════════════════════════════════════════════════
@@ -134,14 +143,33 @@ public:
      * @param d  갱신할 로봇 상태 스냅샷 (const 참조)
      */
     void update(const robot_t &d);
+    void updateDirectionInputs(uint8_t direction_keys);
+    void updateAnalogueInputs(float speed_limit, float throttle);
+    void updatePriorityInputs(uint8_t direction_keys, float speed_limit, float throttle);
+    void setLatestRobotSnapshot(const robot_t &snapshot);
+    void updateLidarChunk();
+    void updateLiftVisual(uint8_t lift_bits);
+    /** Prepare camera preview pixels outside the LVGL display lock. */
+    struct PersonBox { int x1, y1, x2, y2; };
+    void updateCameraFps(unsigned fps);
+    bool prepareCameraFrame(const uint16_t *rgb565, uint32_t width, uint32_t height,
+                            const PersonBox *boxes, size_t count);
+    /** Swap in a prepared preview buffer; call only while holding display lock. */
+    void commitCameraFrame();
 
     /** Return and clear the latest HMI control command. */
     static control_cmd_t takeCommand();
     static bool touchPoints(const uint16_t *x, const uint16_t *y, uint8_t count);
-    static unsigned liftKeys();
+    static unsigned liftKeys(bool *timed_out = nullptr);
+    /** True while the FNR tile (momentary cruise key) is being touched. */
+    static bool cruisePressed();
     static void loadSettings();
     static float settingValue(int index);
+    static int anchorCount();
+    static bool cameraEnabled();
+    static int manualSpeedLimitPercent();
     static float steeringStartAngleDeg();
+    static float uwbFollowHalfWidthDeg();
     static int tagStopWaitMs();
     static UwbGeometry::Installation anchorInstallation();
     static bool takeAnchorMeasurementRequest();
@@ -191,8 +219,32 @@ private:
     lv_point_t m_dir_target_center = {-1, -1};
     lv_obj_t *m_dir_line = nullptr;
     lv_point_precise_t m_dir_line_points[2] = {};
+    /* Cat eyes inside the 3 m ring; pupils look toward the follow target. */
+    static void catEyeTimer(lv_timer_t *timer);
+    lv_obj_t *m_cat_eyes = nullptr;
+    lv_obj_t *m_cat_eye_outline[2] = {};
+    lv_obj_t *m_cat_eye_white[2] = {};
+    lv_obj_t *m_cat_eye_iris[2] = {};
+    lv_obj_t *m_cat_eye_pupil[2] = {};
+    lv_obj_t *m_cat_eye_glint[2] = {};
+    lv_timer_t *m_cat_eye_timer = nullptr;
+    float m_cat_look_target = 0.0f;   /* -1 = screen left, +1 = screen right */
+    float m_cat_look = 0.0f;
+    float m_cat_dilate_target = 1.0f; /* 0 = slit (tracking), 1 = round (idle) */
+    float m_cat_dilate = 1.0f;
+    float m_cat_drawn_look = 99.0f;
+    float m_cat_drawn_open = -1.0f;
+    float m_cat_drawn_dilate = -1.0f;
+    uint32_t m_cat_blink_start = 0;
+    uint32_t m_cat_next_blink = 0;
     lv_obj_t *m_lidar_person_marker = nullptr;
+    lv_obj_t *m_camera_preview = nullptr;
+    lv_obj_t *m_camera_fps = nullptr;
+    uint16_t *m_camera_preview_buffers[2] = {};
+    uint8_t m_camera_preview_front = 0;
+    uint8_t m_camera_preview_pending = 1;
     lv_obj_t *m_lidar_person_info = nullptr;
+    lv_obj_t *m_lidar_person_values[3][2] = {};
     bool m_lidar_person_value_valid = false;
     uint16_t m_lidar_person_distance_cm = 0;
     int16_t m_lidar_person_angle_deg = 0;
@@ -230,7 +282,10 @@ private:
     int8_t    m_follow_mode_value = -1;
     lv_obj_t *m_drive_l_pwm = nullptr;
     lv_obj_t *m_drive_r_pwm = nullptr;
-    lv_obj_t *m_drive_m1_rpm = nullptr;
+    lv_obj_t *m_rpm_gauge[2] = {};
+    lv_obj_t *m_rpm_needle[2] = {};
+    lv_obj_t *m_rpm_hub[2] = {};
+    lv_obj_t *m_rpm_value[2] = {};
     lv_obj_t *m_estop_popup = nullptr;
     lv_obj_t *m_estop_source = nullptr;
     int8_t    m_follow_visual = -1;
@@ -251,4 +306,20 @@ private:
     lv_obj_t *m_btn_follow = nullptr;
     lv_obj_t *m_lbl_follow = nullptr;
     lv_obj_t *m_icon_follow = nullptr;
+
+    /* ── 수동 주행 : FNR 타일(기존 "전진") + 후진 타일 AN2 게이지 ── */
+    lv_obj_t *m_btn_fnr  = nullptr;
+    lv_obj_t *m_lbl_fnr  = nullptr;
+    lv_obj_t *m_icon_fnr = nullptr;
+    int8_t    m_fnr_visual = -1;
+    bool      m_brake_label_white = false;
+    lv_obj_t *m_limit_gauge  = nullptr;
+    lv_obj_t *m_limit_needle = nullptr;
+    lv_obj_t *m_limit_digits = nullptr;
+    lv_obj_t *m_throttle_digits = nullptr;
+    int8_t    m_limit_visual = -1;
+    int8_t    m_throttle_visual = -1;
+    robot_t   m_latest_robot{};
+    bool      m_latest_robot_valid = false;
+    uint8_t   m_lidar_chunk_cursor = 0;
 };

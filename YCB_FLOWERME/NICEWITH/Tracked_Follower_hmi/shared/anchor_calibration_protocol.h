@@ -11,6 +11,8 @@
 #define AC_RESULT 2
 #define AC_RUNNING 3
 #define AC_FAILED 4
+#define AC_PAIR_01_MASK 1U
+#define AC_ALL_PAIRS_MASK 7U
 #define AC_SAMPLES 12
 #define AC_MIN_SAMPLES 8
 #define AC_MAX_SPREAD_CM 20
@@ -64,19 +66,42 @@ static inline int ac_decode(const uint8_t *data, size_t len, ac_packet_t *p)
     p->crc16 = crc;
     return valid;
 }
-static inline int ac_result_values_valid(const ac_packet_t *p)
+/* A zero request mask keeps the original three-pair calibration. */
+static inline uint8_t ac_requested_pair_mask(const ac_packet_t *p)
 {
-    for (int i = 0; i < 3; ++i)
+    return p->valid_mask == AC_PAIR_01_MASK ? AC_PAIR_01_MASK : AC_ALL_PAIRS_MASK;
+}
+static inline int ac_pair_values_valid(const ac_packet_t *p, uint8_t pair_mask)
+{
+    for (int i = 0; i < 3; ++i) {
+        if (!(pair_mask & (1U << i))) continue;
         if (p->samples[i] < AC_MIN_SAMPLES || p->samples[i] > AC_SAMPLES ||
             p->spread_cm[i] > AC_MAX_SPREAD_CM ||
             p->distance_cm[i] < (i == 0 ? 30 : 10) ||
             p->distance_cm[i] > (i == 0 ? 200 : 300)) return 0;
+    }
     return 1;
+}
+static inline int ac_result_values_valid(const ac_packet_t *p)
+{
+    return ac_pair_values_valid(p, AC_ALL_PAIRS_MASK);
+}
+static inline int ac_result_valid_for(const ac_packet_t *p, uint8_t pair_mask)
+{
+    return p->type == AC_RESULT && p->valid_mask == pair_mask && !p->error &&
+           ac_pair_values_valid(p, pair_mask);
 }
 static inline int ac_result_valid(const ac_packet_t *p)
 {
-    return p->type == AC_RESULT && p->valid_mask == 7 && !p->error &&
-           ac_result_values_valid(p);
+    return ac_result_valid_for(p, AC_ALL_PAIRS_MASK);
+}
+static inline int ac_pair01_result_applicable(const ac_packet_t *p)
+{
+    /* A legacy three-pair summary may fail while A0-A1 is valid. */
+    const int measured = (p->type == AC_RESULT && !p->error) ||
+        (p->type == AC_FAILED && (p->error == 1 || p->error == 2));
+    return measured && (p->valid_mask & AC_PAIR_01_MASK) &&
+           ac_pair_values_valid(p, AC_PAIR_01_MASK);
 }
 static inline int ac_result_applicable(const ac_packet_t *p)
 {

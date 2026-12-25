@@ -24,6 +24,7 @@
 #define CAN_ID_AS_DRIVE   0x701U
 #define CAN_ID_FM_DRIVE   0x702U
 #define CAN_ID_ESTOP      0x703U
+#define CAN_ID_MANUAL_BRAKE 0x704U
 #define CAN_DRIVE_DLC     8U
 #define CAN_ESTOP_DLC     1U
 #define CAN_ESTOP_VALUE   0xFFU
@@ -119,6 +120,9 @@ public:
 	volatile uint8_t can_exist=0;
 	/* Written by the CAN RX interrupt and consumed by the 10 ms control task. */
 	volatile uint8_t can_TimeOut=0;
+	volatile uint32_t manual_brake_rx_ms=0;
+	volatile uint8_t manual_brake_request=0;
+	volatile uint8_t manual_brake_seen=0;
 	VOLT_MAIN volt_main;
 	SOC_TABLE soc;
 

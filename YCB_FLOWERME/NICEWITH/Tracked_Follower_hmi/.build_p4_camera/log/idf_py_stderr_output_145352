@@ -1,0 +1,19 @@
+Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=C:\Users\admin\.espressif\python_env\idf5.5_py3.14_env\Scripts\python.exe -DESP_PLATFORM=1 -DCCACHE_ENABLE=1 C:\c_work\YCB_FLOWERME\NICEWITH\Tracked_Follower_hmi\esp32p4_controller
+fatal: detected dubious ownership in repository at 'C:/Users/admin/esp-idf-v5.5.3'
+'C:/Users/admin/esp-idf-v5.5.3' is owned by:
+	DESKTOP-LLMKHPI/admin (S-1-5-21-2161517439-3169716499-3034318722-1009)
+but the current user is:
+	DESKTOP-LLMKHPI/CodexSandboxOffline (S-1-5-21-2161517439-3169716499-3034318722-1011)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/admin/esp-idf-v5.5.3
+CMake Error at C:/Users/admin/esp-idf-v5.5.3/tools/cmake/build.cmake:631 (message):
+  ERROR: Permission denied.  Cannot create directory:
+  C:\Users\admin\AppData\Local\Espressif\ComponentManager\Cache\service_d92d8f1e\espressif__esp_sccb_intf_1.1.0_1723d427
+
+
+Call Stack (most recent call first):
+  C:/Users/admin/esp-idf-v5.5.3/tools/cmake/project.cmake:741 (idf_build_process)
+  CMakeLists.txt:29 (project)
+
+

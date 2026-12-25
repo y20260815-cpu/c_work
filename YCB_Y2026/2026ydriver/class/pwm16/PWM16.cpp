@@ -6,6 +6,7 @@
  */
 #include "extern.h"
 #include "PWM16.h"
+#include "bemf_monitoring.h"
 #include <math.h>
 
 
@@ -131,7 +132,8 @@ void PWM16::Calibrate_BEMF_Offset() {
     printf("BEMF offset calibrated: %.1f / %.1f\r\n", bemf_offset1, bemf_offset2);
 }
 
-DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
+DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(bool bridgeDisabled, bool motor1Off,
+		bool motor2Off, DoubleF_VALUE &bemfSample){
 #if 1
 	const uint8_t samples = 3;
 	float motor_spec_voltage = pDataClass->batt.motor_spec_voltage;
@@ -147,7 +149,7 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 	// 50 us settle was too short: sampling landed inside the diode-freewheel
 	// transient and gave +/-25% rpm jitter. 80 us settle + 10 us gaps also
 	// spans distinct ADC conversions so the 3-sample average is real.
-	DisableAllFETs_Dual();
+	if(!bridgeDisabled) DisableAllFETs_Dual();
 	delay_us(80);
 	for(uint8_t i = 0; i < samples; i++) {
 		adc_sum1 += adc_buf[8];
@@ -157,14 +159,13 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 
 	float adc1 = (float)adc_sum1 / (float)samples;
 	float adc2 = (float)adc_sum2 / (float)samples;
-	// At zero drive PWM the instantaneous ADC can briefly collapse to the
-	// midpoint even while the rotor is still coasting. The 10 ms filtered BEMF
-	// retains the decaying motor voltage and avoids a false 700 RPM -> 0 jump.
-	if(fabsf(pDataClass->inputRaw.target_pwm.f1) <= 0.05f
-			&& fabsf(rpm.f1) >= MOTOR_MIN_RPM)
+	bemfSample.f1 = (adc1 / 4095.0f) * 3.3f / OPAMP_GAIN;
+	bemfSample.f2 = (adc2 / 4095.0f) * 3.3f / OPAMP_GAIN;
+	const float target1 = motor1Off ? 0.0f : pDataClass->inputRaw.target_pwm.f1;
+	const float target2 = motor2Off ? 0.0f : pDataClass->inputRaw.target_pwm.f2;
+	if(BemfMonitoring::useFilteredSample(motor1Off, target1, rpm.f1, MOTOR_MIN_RPM))
 		adc1 = (float)pDataClass->ladcValue[8];
-	if(fabsf(pDataClass->inputRaw.target_pwm.f2) <= 0.05f
-			&& fabsf(rpm.f2) >= MOTOR_MIN_RPM)
+	if(BemfMonitoring::useFilteredSample(motor2Off, target2, rpm.f2, MOTOR_MIN_RPM))
 		adc2 = (float)pDataClass->ladcValue[9];
 	const float bemf1 = (adc1 / 4095.0f) * 3.3f / OPAMP_GAIN;
 	const float bemf2 = (adc2 / 4095.0f) * 3.3f / OPAMP_GAIN;
@@ -195,10 +196,10 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 	};
 
 	float rpm1 = calculate_rpm(bemf1, bemf_offset1,
-			pDataClass->inputRaw.target_pwm.f1,
+			target1,
 			filtered_rpm1);
 	float rpm2 = calculate_rpm(bemf2, bemf_offset2,
-			pDataClass->inputRaw.target_pwm.f2,
+			target2,
 			filtered_rpm2);
 
 	auto filter_rpm = [](float value, float &filtered, float target_pwm) -> float {
@@ -230,10 +231,8 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 	};
 
 	DoubleF_VALUE measured_rpm;
-	measured_rpm.f1 = filter_rpm(rpm1, filtered_rpm1,
-			pDataClass->inputRaw.target_pwm.f1);
-	measured_rpm.f2 = filter_rpm(rpm2, filtered_rpm2,
-			pDataClass->inputRaw.target_pwm.f2);
+	measured_rpm.f1 = filter_rpm(rpm1, filtered_rpm1, target1);
+	measured_rpm.f2 = filter_rpm(rpm2, filtered_rpm2, target2);
 	return measured_rpm;
 #else
 	uint16_t adc_raw1;
@@ -314,6 +313,26 @@ DoubleF_VALUE PWM16::Dual_Motor_GetVelocty(){
 #endif
 }
 
+void PWM16::Update_BEMF(bool bridgeDisabled, bool motor1Off, bool motor2Off)
+{
+	DoubleF_VALUE sample;
+	rpm = Dual_Motor_GetVelocty(bridgeDisabled, motor1Off, motor2Off, sample);
+	float motor_spec_voltage = pDataClass->batt.motor_spec_voltage;
+	if(motor_spec_voltage < 1.0f) motor_spec_voltage = DEFAULT_BATTERY_VOLTAGE;
+	const float bemf_to_rpm = MOTOR_MAX_RPM / motor_spec_voltage;
+	if(BemfMonitoring::canTrackOffset(motor1Off, sample.f1, bemf_offset1,
+			rpm.f1, bemf_to_rpm, MOTOR_MIN_RPM))
+		bemf_offset1 += 0.05f * (sample.f1 - bemf_offset1);
+	if(BemfMonitoring::canTrackOffset(motor2Off, sample.f2, bemf_offset2,
+			rpm.f2, bemf_to_rpm, MOTOR_MIN_RPM))
+		bemf_offset2 += 0.05f * (sample.f2 - bemf_offset2);
+}
+
+void PWM16::Measure_BEMF_BridgeDisabled()
+{
+	Update_BEMF(true, true, true);
+}
+
 
 void PWM16::Dual_Motor_set_pwm10(MOTOR_DIRECTION dm_polar, DoubleF_VALUE fSetPwm, uint8_t disable_pid)
 {
@@ -353,40 +372,7 @@ void PWM16::Dual_Motor_set_pwm10(MOTOR_DIRECTION dm_polar, DoubleF_VALUE fSetPwm
 	if(mRigjtMotorPwm == 0 && bemf_offset2 == 0.0f)
 		bemf_offset2 = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
 
-	// Continue measuring BEMF while the motor is coasting after drive PWM
-	// reaches zero. The measured speed is also used by the stop brake logic.
-	rpm = Dual_Motor_GetVelocty();
-
-	// Each stopped motor tracks its own BEMF midpoint independently.
-	if(mLeftMotorPwm == 0 && fabsf(rpm.f1) < MOTOR_MIN_RPM) {
-		float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
-		if(bemf_offset1 == 0.0f) bemf_offset1 = offset;
-		else bemf_offset1 += 0.05f * (offset - bemf_offset1);
-		rpm.f1 = 0.0f;
-	}
-	if(mRigjtMotorPwm == 0 && fabsf(rpm.f2) < MOTOR_MIN_RPM) {
-		float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
-		if(bemf_offset2 == 0.0f) bemf_offset2 = offset;
-		else bemf_offset2 += 0.05f * (offset - bemf_offset2);
-		rpm.f2 = 0.0f;
-	}
-	// Recovery from a corrupted midpoint: a wrong offset keeps the computed
-	// rpm above MOTOR_MIN_RPM forever, which blocks the rpm-gated tracking
-	// above (rpm pegs at MOTOR_MAX_RPM). After 3 s of continuous zero drive
-	// the motor is mechanically stopped, so re-track regardless of rpm.
-	static uint16_t zero_pwm_ticks1 = 0, zero_pwm_ticks2 = 0;
-	if(mLeftMotorPwm == 0) { if(zero_pwm_ticks1 < 60000) zero_pwm_ticks1++; }
-	else zero_pwm_ticks1 = 0;
-	if(mRigjtMotorPwm == 0) { if(zero_pwm_ticks2 < 60000) zero_pwm_ticks2++; }
-	else zero_pwm_ticks2 = 0;
-	if(zero_pwm_ticks1 > 300 && fabsf(rpm.f1) >= MOTOR_MIN_RPM) {
-		float offset = ((float)adc_buf[8] / 4095.0f) * 3.3f / OPAMP_GAIN;
-		bemf_offset1 += 0.05f * (offset - bemf_offset1);
-	}
-	if(zero_pwm_ticks2 > 300 && fabsf(rpm.f2) >= MOTOR_MIN_RPM) {
-		float offset = ((float)adc_buf[9] / 4095.0f) * 3.3f / OPAMP_GAIN;
-		bemf_offset2 += 0.05f * (offset - bemf_offset2);
-	}
+	Update_BEMF(false, mLeftMotorPwm == 0, mRigjtMotorPwm == 0);
 
 //M1
 	if(mLeftMotorPwm > 0)

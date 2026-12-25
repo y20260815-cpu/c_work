@@ -173,4 +173,30 @@ int main()
     assert(decodePacket(v4, sample) && sample.diagnostic_mask == 0);
     assert(decodePacket(v3, sample) && sample.diagnostic_mask == 0);
     puts("tag_remote_protocol v4: all tests passed");
+    PacketV5 v5 = {};
+    v5.magic = kMagic;
+    v5.version = EZRT_V5_VERSION;
+    v5.valid_mask = v5.diagnostic_mask = 7;
+    v5.measurement_sequence = 77;
+    for (int i = 0; i < 3; ++i) {
+        v5.distance_cm[i] = (int16_t)(400+i);
+        v5.first_path_cdbm[i] = (int16_t)(-9000+i*100);
+        v5.received_cdbm[i] = (int16_t)(-8000+i*100);
+        v5.sts_quality[i] = (int16_t)(90+i);
+        v5.last_result[i] = (uint8_t)i;
+        v5.success[i] = 100+i;
+        v5.failure[i] = 10+i;
+        v5.timeout[i] = 5+i;
+        v5.crc_error[i] = 2+i;
+        v5.sts_error[i] = 1+i;
+    }
+    assert(decodePacket(v5, sample));
+    assert(sample.version == EZRT_V5_VERSION && sample.sts_quality[2] == 92);
+    assert(sample.last_result[1] == EZRT_DS_RESPONSE_TIMEOUT);
+    assert(sample.success[0] == 100 && sample.sts_error[2] == 3);
+    v5.crc16 = packetCrc(v5);
+    assert(ezrt_v5_valid(v5));
+    v5.last_result[0] = 255;
+    assert(!decodePacket(v5, sample));
+    puts("tag_remote_protocol v5: all tests passed");
 }

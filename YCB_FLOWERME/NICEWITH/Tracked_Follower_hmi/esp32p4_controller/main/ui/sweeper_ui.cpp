@@ -13,13 +13,19 @@
 #include "../uwb_geometry.h"
 #include "bsp/esp32_p4_function_ev_board.h"  /* BSP_LCD_H_RES / V_RES */
 #include "ycb_hangul.h"
+#include "ycb_7seg.h"
 #include "Buzzer.hpp"
+#include "InputManager.hpp"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "nvs.h"
 #include "esp_log.h"
 #include <math.h>
 #include <cstring>
+#include <algorithm>
+#include <cstdlib>
+#include <atomic>
 
 /* ─── 디스플레이 해상도 ─────────────────────────────────── */
 #define DISP_W   BSP_LCD_H_RES   /* 1024 */
@@ -38,7 +44,12 @@ static constexpr int kAnchorOverlayOriginX = 150;
 static constexpr int kAnchorOverlayOriginY = 155;
 static constexpr int kSteeringStartAngleSetting = 32;
 static constexpr int kTagStopWaitSetting = 33;
-static constexpr int kSettingCount = kTagStopWaitSetting + 1;
+static constexpr int kManualSpeedLimitSetting = 34;
+static constexpr int kUwbFollowAngleSetting = 35;
+// Keep saved setting slot 36 reserved for compatibility with existing NVS data.
+static constexpr int kCameraSetting = 37;
+static constexpr int kSettingCount = kCameraSetting + 1;
+static std::atomic_bool s_camera_enabled{true};
 // Keep the retired setting slot reserved so existing NVS keys stay stable.
 static constexpr int kRetiredShadowSetting = 26;
 /* Allows the LiDAR overlay to be isolated without removing acquisition. */
@@ -88,55 +99,24 @@ LV_FONT_DECLARE(tracked_bold_18);
 LV_FONT_DECLARE(tracked_bold_24);
 LV_FONT_DECLARE(tracked_bold_28);
 }
-extern const uint8_t tracked_lidar_bg_start[] asm("_binary_tracked_lidar_bg_rgb_start");
-static const lv_image_dsc_t tracked_lidar_bg = {
-    .header = {
-        .magic = LV_IMAGE_HEADER_MAGIC,
-        .cf = LV_COLOR_FORMAT_RGB888,
-        .flags = 0,
-        .w = 300,
-        .h = 278,
-        .stride = 900,
-        .reserved_2 = 0,
-    },
-    .data_size = 300 * 278 * 3,
-    .data = tracked_lidar_bg_start,
-    .reserved = nullptr,
-};
-
-static const lv_image_dsc_t *lidar_background_image()
-{
-    static const lv_image_dsc_t adjusted = [] {
-        lv_image_dsc_t image = tracked_lidar_bg;
-        auto *pixels = static_cast<uint8_t *>(heap_caps_aligned_alloc(
-            64, image.data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!pixels) return image;
-
-        // Deepen midtones so the vehicle stands out against the white card.
-        for (uint32_t i = 0; i < image.data_size; ++i) {
-            const int value = image.data[i];
-            const int midtone_depth = value * (255 - value) / 420;
-            pixels[i] = static_cast<uint8_t>(value - midtone_depth);
-        }
-        image.data = pixels;
-        return image;
-    }();
-    return &adjusted;
-}
+static constexpr int kCameraPreviewWidth = kLidarCardWidth / 2;
+static constexpr int kCameraPreviewHeight = 143;
 
 std::atomic<control_cmd_t> SweeperUI::s_pending_cmd{CMD_NONE};
 static ManualPress s_manual_press;
 static lv_obj_t *s_direction_buttons[4] = {};
 static lv_obj_t *s_lift_buttons[2] = {};
-static std::atomic<unsigned> s_lift_touch_keys{0};
-static std::atomic<uint32_t> s_touch_read_ms{0};
+static lv_obj_t *s_cruise_button = nullptr;
+static std::atomic<bool> s_touch_controls_blocked{false};
 static lv_obj_t *s_touch_stop = nullptr, *s_touch_estop = nullptr;
 static unsigned s_touch_keys = 0;
 static unsigned s_remote_direction_keys = 0;
+static unsigned s_input_direction_keys = 0;
 static bool s_touch_release_required = false;
 static void update_direction_button_colors()
 {
-    const unsigned keys = s_touch_keys | s_remote_direction_keys;
+    const unsigned keys = s_touch_keys | s_remote_direction_keys |
+                          s_input_direction_keys;
     for (unsigned k = 0; k < 4; ++k) {
         if (!s_direction_buttons[k]) continue;
         if (keys & (1u << k)) lv_obj_add_state(s_direction_buttons[k], LV_STATE_PRESSED);
@@ -167,79 +147,68 @@ static portMUX_TYPE s_installation_lock = portMUX_INITIALIZER_UNLOCKED;
 static UwbGeometry::Installation s_installation;
 static lv_obj_t *s_setting_rows[20] = {};
 static lv_obj_t *s_setting_values[20] = {};
-static lv_obj_t *s_setting_name_canvases[16] = {};
+static lv_obj_t *s_setting_name_canvases[18] = {};
 static lv_obj_t *s_anchor_measure_button = nullptr;
 static lv_obj_t *s_wifi_settings_button = nullptr;
 static lv_obj_t *s_settings_title_canvas = nullptr;
 static lv_obj_t *s_lidar_range_canvas = nullptr;
 static int s_setting_selected = 0;
-static constexpr int kVisibleSettingCount = 16;
+static constexpr int kVisibleSettingCount = 18;
 enum class SettingsPage { Control, Sensor };
 static SettingsPage s_settings_page = SettingsPage::Control;
-static const int s_control_setting_map[16] = {
-    0, 1, 2, 3, 4, 5, 23, 24, 8, 9, 14, 15, 21, 6, 7, kSteeringStartAngleSetting
+static const int s_control_setting_map[kVisibleSettingCount] = {
+    0, 1, 2, 3, 4, 5, 23, 24, 8, 9, 14, 15, 6, 7, kSteeringStartAngleSetting,
+    kManualSpeedLimitSetting, -1, -1
 };
-static const int s_sensor_setting_map[16] = {
-    kTagStopWaitSetting, 16, 17, 10, 11, 12, 13, 18, 19, 20, 27, 28, 29, 30, 31, -1
+static const int s_sensor_setting_map[kVisibleSettingCount] = {
+    21, kTagStopWaitSetting, 16, 17, 10, 11, 12, 13, 18, 19, 20, 27, 30, 31,
+    kCameraSetting, kUwbFollowAngleSetting, -1, -1
 };
-static const char *s_control_setting_names[16] = {
+static const char *s_control_setting_names[kVisibleSettingCount] = {
     "01 정지거리", "02 최대 추정거리",
     "03 최대 추종속도", "04 근접속도",
     "05 추종감속시간", "06 추종가속시간", "07 추종회전게인", "08 추종회전 PWM출력",
-    "09 충전경보", "10 회전기동보조시간", "11 주행중 회전감속",
-    "12 추종조향 안쪽PWM", "13 추종 방식", "14 주행 가속시간",
-    "15 주행 감속시간", "16 조향시작각도"
+    "09 충전경보", "10 전자브레이크딜레이", "11 주행중 회전감속",
+    "12 추종조향 안쪽PWM", "13 주행 가속시간",
+    "14 주행 감속시간", "15 조향시작각도", "16 주행속도제한", "", ""
 };
-/* Index 21 is shown in control-menu slot 13. Keep this separate from the
-   translated table so the repurposed setting is unambiguous. */
-static constexpr const char *kFollowModeSettingName = "13 추종 방식";
-static const char *s_sensor_setting_names[16] = {
-    "01 TAG 오류 정지대기", "02 UWB 거리 오차", "03 TAG 움직임 민감도",
-    "04 라이다 경보거리", "05 라이다 정지거리",
-    "06 라이다 감지각도", "07 라이다 감지범위",
-    "08 라이다 최소신뢰도", "09 라이다 유지시간",
-    "10 라이다 최대감지거리",
-    "11 A0-A1 거리", "12 A0-A2 거리", "13 A1-A2 거리",
-    "14 A2 높이", "15 TAG 상대높이", ""};
+static const char *s_sensor_setting_names[kVisibleSettingCount] = {
+    "01 추종모드", "02 TAG 오류 정지대기", "03 UWB 거리 오차", "04 TAG 움직임 민감도",
+    "05 라이다 경보거리", "06 라이다 정지거리",
+    "07 라이다 감지각도", "08 라이다 감지범위",
+    "09 라이다 최소신뢰도", "10 라이다 유지시간",
+    "11 라이다 최대감지거리", "12 A0-A1 거리",
+    "13 A2 높이", "14 TAG 상대높이", "15 카메라", "16 UWB 추종각도", "", ""};
 static const float s_setting_defaults[kSettingCount] = {
     20, 2000, 1.0f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 21.0f, 300,
     50, 100, 0, 120, 50, 100, 10, 150, 20, 500, 300, 1, 0, 2.0f, 100, 500, 3,
-    80, 100, 100, 50, 0, 0, 300
+    80, 100, 100, 50, 0, 0, 300, 100, 120, 3, 1
 };
 static float s_setting_data[kSettingCount] = {
     20, 2000, 1.0f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 21.0f, 300,
     50, 100, 0, 120, 50, 100, 10, 150, 20, 500, 300, 1, 0, 2.0f, 100, 500, 3,
-    80, 100, 100, 50, 0, 0, 300
+    80, 100, 100, 50, 0, 0, 300, 100, 120, 3, 1
 };
 static float s_setting_saved[kSettingCount] = {};
 static const float s_setting_step[kSettingCount] = {
     5, 100, .1f, .1f, .1f, .1f, .1f, .1f, .1f, 100,
     5, 5, 1, 5, 5, 10, 5, 5, 5, 50, 50, 1, 1, .1f, 5, 100, 1,
-    1, 1, 1, 1, 1, 1, 100
+    1, 1, 1, 1, 1, 1, 100, 5, 2, 1, 1
 };
 static const float s_setting_min[kSettingCount] = {
     10, 300, .1f, .1f, .5f, .5f, .5f, .5f, 18.0f, 100,
     10, 20, -90, 10, -100, -100, 5, 5, 0, 100, 100, 0, 0, .5f, 0, 100, 1,
-    30, 10, 10, 10, -200, 0, 100
+    30, 10, 10, 10, -200, 0, 100, 0, 10, 2, 0
 };
 static const float s_setting_max[kSettingCount] = {
     300, 2000, 1.0f, 1.0f, 5.0f, 5.0f, 5.0f, 5.0f, 27.5f, 1000,
     500, 1000, 90, 360, 100, 100, 100, 300, 255, 2000, 600, 2, 1, 3.5f, 100, 2500, 3,
-    200, 300, 300, 200, 200, 30, 1000
+    200, 300, 300, 200, 200, 30, 1000, 100, 180, 3, 1
 };
 
 static constexpr bool isGeometrySetting(int index)
 {
     return index >= 27 && index <= 31;
-}
-
-static void clearCanvasRect(lv_obj_t *canvas, int x, int y, int w, int h)
-{
-    for (int py = y; py < y + h; ++py) {
-        for (int px = x; px < x + w; ++px)
-            lv_canvas_set_px(canvas, px, py, lv_color_hex(0x000000),
-                             LV_OPA_TRANSP);
-    }
 }
 
 static void redrawLidarRangeCanvas()
@@ -266,6 +235,76 @@ static void redrawLidarRangeCanvas()
     soft_circle(kLidarDisplayRadius, kMainGreen, LV_OPA_40);
 
     lv_obj_invalidate(s_lidar_range_canvas);
+}
+
+static constexpr int kCatEyesWidth = 140;
+static constexpr int kCatEyesHeight = 70;
+static constexpr int kCatEyesX = kLidarOriginX - kCatEyesWidth / 2;
+static constexpr int kCatEyesY = 72;
+
+void SweeperUI::catEyeTimer(lv_timer_t *timer)
+{
+    SweeperUI *ui = static_cast<SweeperUI *>(lv_timer_get_user_data(timer));
+    if (!ui || !ui->m_cat_eyes) return;
+    const uint32_t now = lv_tick_get();
+    ui->m_cat_look += (ui->m_cat_look_target - ui->m_cat_look) * 0.22f;
+    if (fabsf(ui->m_cat_look_target - ui->m_cat_look) < 0.003f)
+        ui->m_cat_look = ui->m_cat_look_target;
+    ui->m_cat_dilate += (ui->m_cat_dilate_target - ui->m_cat_dilate) * 0.12f;
+    if (fabsf(ui->m_cat_dilate_target - ui->m_cat_dilate) < 0.01f)
+        ui->m_cat_dilate = ui->m_cat_dilate_target;
+
+    constexpr uint32_t kBlinkMs = 200;
+    if (ui->m_cat_next_blink == 0) ui->m_cat_next_blink = now + 2500 + esp_random() % 3000;
+    if ((int32_t)(now - ui->m_cat_next_blink) >= 0) {
+        ui->m_cat_blink_start = now;
+        ui->m_cat_next_blink = now + 2500 + esp_random() % 3000;
+    }
+    float open = 1.0f;
+    const uint32_t blink_elapsed = now - ui->m_cat_blink_start;
+    if (ui->m_cat_blink_start != 0 && blink_elapsed < kBlinkMs)
+        open = std::max(0.05f, fabsf(1.0f - 2.0f * blink_elapsed / (float)kBlinkMs));
+
+    if (fabsf(ui->m_cat_look - ui->m_cat_drawn_look) < 0.02f &&
+        fabsf(open - ui->m_cat_drawn_open) < 0.01f &&
+        fabsf(ui->m_cat_dilate - ui->m_cat_drawn_dilate) < 0.03f) return;
+    const int eye_height = std::max(3, static_cast<int>(lroundf(54.0f * open)));
+    const int white_height = std::max(2, static_cast<int>(lroundf(50.0f * open)));
+    const bool detail_visible = open >= 0.38f;
+    for (int i = 0; i < 2; ++i) {
+        if (!ui->m_cat_eye_outline[i] || !ui->m_cat_eye_white[i] ||
+            !ui->m_cat_eye_iris[i] || !ui->m_cat_eye_pupil[i] ||
+            !ui->m_cat_eye_glint[i]) continue;
+        const int center_x = 70 + (i == 0 ? -36 : 36);
+        const int center_y = 32;
+        lv_obj_set_size(ui->m_cat_eye_outline[i], 54, eye_height);
+        lv_obj_set_pos(ui->m_cat_eye_outline[i], center_x - 27, center_y - eye_height / 2);
+        lv_obj_set_size(ui->m_cat_eye_white[i], 50, white_height);
+        lv_obj_set_pos(ui->m_cat_eye_white[i], center_x - 25, center_y - white_height / 2);
+
+        if (!detail_visible) {
+            lv_obj_add_flag(ui->m_cat_eye_iris[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(ui->m_cat_eye_pupil[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(ui->m_cat_eye_glint[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const int iris_x = center_x + static_cast<int>(lroundf(ui->m_cat_look * 10.0f));
+        const int iris_height = std::max(8, static_cast<int>(lroundf(32.0f * open)));
+        lv_obj_set_size(ui->m_cat_eye_iris[i], 32, iris_height);
+        lv_obj_set_pos(ui->m_cat_eye_iris[i], iris_x - 16, center_y - iris_height / 2);
+        const int pupil_width = static_cast<int>(lroundf(6.0f + 10.0f * ui->m_cat_dilate));
+        const int pupil_height = std::max(8, static_cast<int>(lroundf(25.0f * open)));
+        lv_obj_set_size(ui->m_cat_eye_pupil[i], pupil_width, pupil_height);
+        lv_obj_set_pos(ui->m_cat_eye_pupil[i], iris_x - pupil_width / 2,
+                       center_y - pupil_height / 2);
+        lv_obj_set_pos(ui->m_cat_eye_glint[i], iris_x - 8, center_y - 9);
+        lv_obj_clear_flag(ui->m_cat_eye_iris[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(ui->m_cat_eye_pupil[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(ui->m_cat_eye_glint[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    ui->m_cat_drawn_look = ui->m_cat_look;
+    ui->m_cat_drawn_open = open;
+    ui->m_cat_drawn_dilate = ui->m_cat_dilate;
 }
 
 static UwbGeometry::Installation stagedInstallation()
@@ -299,6 +338,10 @@ void SweeperUI::loadSettings()
         if (nvs_get_blob(h, key, &value, &len) == ESP_OK &&
             len == sizeof(float) && value >= s_setting_min[i] && value <= s_setting_max[i]) {
             s_setting_data[i] = value;
+        } else if (i == kUwbFollowAngleSetting && len == sizeof(float) &&
+                   value > 180.0f && value <= 360.0f) {
+            s_setting_data[i] = 180.0f;
+            nvs_set_blob(h, key, &s_setting_data[i], sizeof(float));
         } else {
             if (isGeometrySetting(i)) {
                 geometry_values_loaded = false;
@@ -348,6 +391,7 @@ void SweeperUI::loadSettings()
     installation.configured = geometry_values_loaded &&
         UwbGeometry::frontAnchor(installation).valid;
     publishInstallation(installation);
+    s_camera_enabled.store(s_setting_data[kCameraSetting] >= 0.5f);
     if (!installation.configured)
         ESP_LOGW("SweeperUI", "Save measured anchor geometry before UWB following");
     nvs_commit(h);
@@ -357,6 +401,26 @@ void SweeperUI::loadSettings()
 float SweeperUI::settingValue(int index)
 {
     return (index >= 0 && index < kSettingCount) ? s_setting_data[index] : 0.0f;
+}
+
+int SweeperUI::anchorCount()
+{
+    return 2;
+}
+
+bool SweeperUI::cameraEnabled()
+{
+    return s_camera_enabled.load();
+}
+
+float SweeperUI::uwbFollowHalfWidthDeg()
+{
+    return settingValue(kUwbFollowAngleSetting) * 0.5f;
+}
+
+int SweeperUI::manualSpeedLimitPercent()
+{
+    return (int)lroundf(settingValue(kManualSpeedLimitSetting));
 }
 
 float SweeperUI::steeringStartAngleDeg()
@@ -385,7 +449,24 @@ bool SweeperUI::takeAnchorMeasurementRequest()
 void SweeperUI::anchorMeasurementStatus(const ac_packet_t &packet, const char *status)
 {
     char message[sizeof(s_anchor_message)] = {};
-    if (packet.type == AC_RESULT || packet.type == AC_FAILED) {
+    const bool completed = packet.type == AC_RESULT || packet.type == AC_FAILED;
+    if (completed && anchorCount() == 2) {
+        const char *reason = "";
+        if (!ac_pair01_result_applicable(&packet)) {
+            if (packet.error == 3 || packet.error == 4)
+                reason = "측정 중 또는 응답 시간 초과";
+            else if (packet.samples[0] < AC_MIN_SAMPLES || packet.samples[0] > AC_SAMPLES)
+                reason = "유효 횟수 범위: 8~12회";
+            else if (packet.spread_cm[0] > AC_MAX_SPREAD_CM)
+                reason = "허용 변동폭: 최대 20cm";
+            else if (packet.distance_cm[0] < 30 || packet.distance_cm[0] > 200)
+                reason = "설치 거리 범위: 30~200cm";
+            else
+                reason = "A0-A1 유효 응답 확인 필요";
+        }
+        snprintf(message, sizeof(message), "%s\nA0-A1: %ucm / %u회 / 변동 %ucm\n%s",
+                 status, packet.distance_cm[0], packet.samples[0], packet.spread_cm[0], reason);
+    } else if (completed) {
         char reason[300];
         snprintf(reason, sizeof(reason), "적용 불가: 오류=%u, 유효 마스크=%u",
                  packet.error, packet.valid_mask);
@@ -519,7 +600,7 @@ static void refresh_setting_ui(int previous_selected = -1)
         ? s_control_setting_names : s_sensor_setting_names;
     for (int slot = 0; slot < kVisibleSettingCount; ++slot) {
         const int index = map[slot];
-        const char *display_name = index == 21 ? kFollowModeSettingName : names[slot];
+        const char *display_name = names[slot];
         if (s_setting_name_canvases[slot] && previous_selected < 0) {
             lv_canvas_fill_bg(s_setting_name_canvases[slot],
                               lv_color_hex(kMainBackground), LV_OPA_TRANSP);
@@ -547,6 +628,11 @@ static void refresh_setting_ui(int previous_selected = -1)
         char value_text[40];
         if (index == 1)
             snprintf(value_text, sizeof(value_text), "%.0f m", (double)(s_setting_data[index] / 100.0f));
+        else if (index == kCameraSetting)
+            snprintf(value_text, sizeof(value_text), "%s",
+                     s_setting_data[index] >= 0.5f ? "ON" : "OFF");
+        else if (index == kManualSpeedLimitSetting)
+            snprintf(value_text, sizeof(value_text), "%.0f %%", (double)s_setting_data[index]);
         else if (index == 2 || index == 3)
             snprintf(value_text, sizeof(value_text), "%.1f m/s", (double)s_setting_data[index]);
         else if (index == 4 || index == 5 || index == 6 || index == 7)
@@ -560,12 +646,16 @@ static void refresh_setting_ui(int previous_selected = -1)
             if (angle == 0.0f)
                 snprintf(value_text, sizeof(value_text), "AUTO");
             else
-                snprintf(value_text, sizeof(value_text), "%.0f deg", (double)angle);
+                snprintf(value_text, sizeof(value_text), "%.0f°", (double)angle);
         } else if (index <= 5 || index == 10 || index == 11 ||
                    index == 20 || isGeometrySetting(index))
             snprintf(value_text, sizeof(value_text), "%.0f cm", (double)s_setting_data[index]);
         else if (index == 12 || index == 13)
-            snprintf(value_text, sizeof(value_text), "%.0f deg", (double)s_setting_data[index]);
+            snprintf(value_text, sizeof(value_text), "%.0f°", (double)s_setting_data[index]);
+        else if (index == kUwbFollowAngleSetting)
+            snprintf(value_text, sizeof(value_text), "%.0f° (+/-%.0f°)",
+                     (double)s_setting_data[index],
+                     (double)(s_setting_data[index] * 0.5f));
         else if (index == 15)
             snprintf(value_text, sizeof(value_text), "%+.0f %%", (double)s_setting_data[index]);
         else if (index == 16)
@@ -607,8 +697,10 @@ static void savedPopupTimer(lv_timer_t *timer)
     (void)timer;
     if (s_settings_saved_popup)
         lv_obj_add_flag(s_settings_saved_popup, LV_OBJ_FLAG_HIDDEN);
-    if (s_settings_overlay)
+    if (s_settings_overlay) {
         lv_obj_add_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+        s_touch_controls_blocked.store(false);
+    }
 }
 
 static void drawAnchorStatus(const char *message)
@@ -668,10 +760,20 @@ static void anchorDialogEvent(lv_event_t *e)
         portENTER_CRITICAL(&s_anchor_lock);
         result = s_anchor_result;
         portEXIT_CRITICAL(&s_anchor_lock);
-        if (!ac_result_applicable(&result)) {
+        const bool pair_only = SweeperUI::anchorCount() == 2;
+        if (!(pair_only ? ac_pair01_result_applicable(&result)
+                        : ac_result_applicable(&result))) {
             SweeperUI::anchorMeasurementStatus(result, "측정값을 적용할 수 없습니다.");
             ESP_LOGW("AnchorUI", "Apply blocked: type=%u error=%u mask=%u",
                      result.type, result.error, result.valid_mask);
+            return;
+        }
+        if (pair_only) {
+            s_setting_data[27] = result.distance_cm[0];
+            refresh_setting_ui(-1);
+            if (s_settings_error)
+                lv_label_set_text(s_settings_error, "A0-A1 STAGED - PRESS SAVE");
+            lv_obj_add_flag(s_anchor_dialog, LV_OBJ_FLAG_HIDDEN);
             return;
         }
         auto installation = stagedInstallation();
@@ -734,7 +836,7 @@ static void createAnchorDialog()
         lv_obj_clear_flag(s_anchor_status, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_image_recolor_opa(s_anchor_status, LV_OPA_TRANSP, LV_PART_MAIN);
     }
-    const char *names[] = {"MEASURE ALL", "APPLY / REVIEW", "CLOSE"};
+    const char *names[] = {"MEASURE", "APPLY / REVIEW", "CLOSE"};
     const int actions[] = {1, 2, 0};
     for (int i = 0; i < 3; ++i) {
         lv_obj_t *b = lv_obj_create(s_anchor_dialog);
@@ -762,6 +864,9 @@ static void settingControlEvent(lv_event_t *e)
     int action = (int)(intptr_t)lv_event_get_user_data(e);
     if (action == 8 && s_settings_page == SettingsPage::Sensor) {
         if (!s_anchor_dialog) return;
+        lv_label_set_text(lv_obj_get_child(s_anchor_dialog, 0),
+            SweeperUI::anchorCount() == 2 ? "A0-A1 MEASUREMENT" :
+                                           "A0-A1 / A0-A2 / A1-A2 MEASUREMENT");
         portENTER_CRITICAL(&s_anchor_lock);
         s_anchor_dirty = true;
         portEXIT_CRITICAL(&s_anchor_lock);
@@ -773,13 +878,17 @@ static void settingControlEvent(lv_event_t *e)
     if (action == 4) { /* Cancel: discard staged values. */
         for (int i = 0; i < kSettingCount; ++i) s_setting_data[i] = s_setting_saved[i];
         refresh_setting_ui();
-        if (s_settings_overlay) lv_obj_add_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+        if (s_settings_overlay) {
+            lv_obj_add_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+            s_touch_controls_blocked.store(false);
+        }
         return;
     }
     if (action == 5) { /* Save all values, then return to main. */
-        const auto installation = stagedInstallation();
+        auto installation = stagedInstallation();
         const bool saving_geometry = s_settings_page == SettingsPage::Sensor;
-        if (saving_geometry && !UwbGeometry::frontAnchor(installation).valid) {
+        installation.configured = UwbGeometry::frontAnchor(installation).valid;
+        if (saving_geometry && SweeperUI::anchorCount() == 3 && !installation.configured) {
             ESP_LOGE("SweeperUI", "Invalid front A2 installation geometry");
             if (s_settings_error)
                 lv_label_set_text(s_settings_error,
@@ -794,6 +903,7 @@ static void settingControlEvent(lv_event_t *e)
         }
         if (saving_geometry) {
             publishInstallation(installation);
+            s_camera_enabled.store(s_setting_data[kCameraSetting] >= 0.5f);
         }
         if (s_settings_error) lv_label_set_text(s_settings_error, "");
         if (s_anchor_dialog) lv_obj_add_flag(s_anchor_dialog, LV_OBJ_FLAG_HIDDEN);
@@ -851,25 +961,52 @@ static void lidarSettingsLongPressEvent(lv_event_t *e)
     s_setting_selected = 0;
     refresh_setting_ui();
     lv_obj_clear_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+    s_touch_controls_blocked.store(true);
     lv_obj_move_foreground(s_settings_overlay);
 }
 
-static void draw_button_korean(lv_obj_t *canvas, const char *text)
+static void draw_button_korean(lv_obj_t *canvas, const char *text,
+                               uint32_t color = kMainText)
 {
     if (!canvas) return;
     lv_canvas_fill_bg(canvas, lv_color_hex(0x000000), LV_OPA_TRANSP);
     int width = ycb_hangul_measure(text, 3);
     int x = (232 - width) / 2;
     if (x < 0) x = 0;
-    ycb_hangul_draw(canvas, x, 4, lv_color_hex(kMainText),
+    ycb_hangul_draw(canvas, x, 4, lv_color_hex(color),
                     lv_color_hex(0x000000), text, 3, true);
+    lv_obj_invalidate(canvas);
+}
+
+/* Follow tile title row: the icon sits left of the title and the pair is
+   centered horizontally with a top margin. */
+static void draw_follow_title(lv_obj_t *icon, lv_obj_t *canvas, const char *text)
+{
+    if (!canvas) return;
+    constexpr int kInnerWidth = 247;
+    constexpr int kIconWidth = 28;
+    constexpr int kGap = 8;
+    constexpr int kTop = 6;
+    lv_canvas_fill_bg(canvas, lv_color_hex(0x000000), LV_OPA_TRANSP);
+    const int width = ycb_hangul_measure(text, 3);
+    const int start = std::max(0, (kInnerWidth - (kIconWidth + kGap + width)) / 2);
+    ycb_hangul_draw(canvas, 0, 4, lv_color_hex(kMainText),
+                    lv_color_hex(0x000000), text, 3, true);
+    lv_obj_set_align(canvas, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(canvas, start + kIconWidth + kGap, kTop);
+    if (icon) {
+        lv_obj_set_align(icon, LV_ALIGN_TOP_LEFT);
+        lv_obj_set_pos(icon, start, kTop + 4 + (48 - 30) / 2);
+    }
     lv_obj_invalidate(canvas);
 }
 
 void SweeperUI::buttonEvent(lv_event_t *e)
 {
-    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     control_cmd_t cmd = (control_cmd_t)(uintptr_t)lv_event_get_user_data(e);
+    const lv_event_code_t activation = cmd == CMD_SETTINGS
+        ? LV_EVENT_LONG_PRESSED : LV_EVENT_CLICKED;
+    if (lv_event_get_code(e) != activation) return;
     if (cmd == CMD_STOP || cmd == CMD_ESTOP || cmd == CMD_FOLLOW_START || cmd == CMD_SETTINGS)
         s_manual_press.cancel();
     if (cmd == CMD_SETTINGS) s_pending_cmd = CMD_STOP;
@@ -880,8 +1017,10 @@ void SweeperUI::buttonEvent(lv_event_t *e)
             s_setting_selected = 0;
             refresh_setting_ui();
             lv_obj_clear_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+            s_touch_controls_blocked.store(true);
         } else {
             lv_obj_add_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+            s_touch_controls_blocked.store(false);
         }
         return;
     }
@@ -913,6 +1052,8 @@ void SweeperUI::manualButtonEvent(lv_event_t *e)
         s_pending_cmd = (control_cmd_t)action.direction;
     } else if (action.kind == ManualPress::Stop) {
         s_pending_cmd = CMD_STOP;
+    } else if (action.kind == ManualPress::Release) {
+        s_pending_cmd = CMD_MANUAL_RELEASE;
     }
     if (action.kind != ManualPress::None)
         ESP_LOGI("HMI_INPUT", "gesture=%d direction=%d held_ms=%llu",
@@ -963,13 +1104,32 @@ void SweeperUI::vehicleDrawEvent(lv_event_t *e)
 
     const auto installation = anchorInstallation();
     const auto a2 = UwbGeometry::frontAnchor(installation);
-    if (installation.configured && a2.valid) {
+    const bool pair_only = anchorCount() == 2;
+    if (pair_only || (installation.configured && a2.valid)) {
         const float half = installation.baseline_cm * 0.5f;
         anchor_marker(-half, 0, "A1", -20);
         anchor_marker(half, 0, "A0", -20);
         // The geometry solver's positive lateral axis points toward A1.
-        anchor_marker(-a2.right_cm, a2.forward_cm, "A2", -20);
+        if (!pair_only) anchor_marker(-a2.right_cm, a2.forward_cm, "A2", -20);
     }
+}
+
+extern "C" void sweeper_touch_control_keys(const uint16_t *x, const uint16_t *y,
+                                            uint8_t count)
+{
+    unsigned lift_keys = 0;
+    bool cruise = false;
+    if (!s_touch_controls_blocked.load()) {
+        for (uint8_t i = 0; i < count; ++i) {
+            if (x[i] >= 769 && x[i] <= 1020 && y[i] >= 126 && y[i] <= 282)
+                lift_keys |= 1u;
+            if (x[i] >= 769 && x[i] <= 1020 && y[i] >= 287 && y[i] <= 445)
+                lift_keys |= 2u;
+            if (x[i] >= 4 && x[i] <= 255 && y[i] >= 450 && y[i] <= 595)
+                cruise = true;
+        }
+    }
+    InputManager::instance().publishTouchAux(static_cast<uint8_t>(lift_keys), cruise);
 }
 
 extern "C" bool sweeper_touch_points(const uint16_t *x, const uint16_t *y, uint8_t count) {
@@ -984,7 +1144,7 @@ bool SweeperUI::touchPoints(const uint16_t *x, const uint16_t *y, uint8_t count)
         lv_obj_get_coords(obj, &area);
         return px >= area.x1 && px <= area.x2 && py >= area.y1 && py <= area.y2;
     };
-    unsigned keys = 0, lift_keys = 0;
+    unsigned keys = 0;
     bool stop = false, estop = false;
     const bool overlay = OtaUpdate::requested() || OtaUpdate::settingsVisible() || (s_settings_overlay &&
         !lv_obj_has_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN));
@@ -992,56 +1152,56 @@ bool SweeperUI::touchPoints(const uint16_t *x, const uint16_t *y, uint8_t count)
     for (unsigned i = 0; i < count && !overlay; ++i) {
         for (unsigned k = 0; k < 4; ++k)
             if (hit(s_direction_buttons[k], x[i], y[i])) keys |= 1u << k;
-        for (unsigned k = 0; k < 2; ++k)
-            if (hit(s_lift_buttons[k], x[i], y[i])) lift_keys |= 1u << k;
         stop |= hit(s_touch_stop, x[i], y[i]);
         estop |= hit(s_touch_estop, x[i], y[i]);
     }
+    const InputManager::Snapshot touch_state = InputManager::instance().read();
     const unsigned previous_lift_keys = liftKeys();
-    const bool consumed = keys || s_touch_keys || lift_keys || previous_lift_keys ||
+    const bool consumed = keys || s_touch_keys || previous_lift_keys ||
+                          touch_state.touch_lift_keys || touch_state.touch_cruise ||
                           stop || estop || s_touch_release_required;
     if (stop || estop) {
         s_touch_release_required = true;
         s_pending_cmd = estop ? CMD_ESTOP : CMD_STOP;
     }
-    static bool lift_sample_missing = false;
     if (s_touch_release_required || overlay) {
-        keys = lift_keys = 0;
-        lift_sample_missing = false;
-    } else if (!count && !lift_sample_missing &&
-               (previous_lift_keys == 1u || previous_lift_keys == 2u)) {
-        // Keep a single held lift direction across one missing touch sample.
-        lift_keys = previous_lift_keys;
-        lift_sample_missing = true;
-    } else {
-        lift_sample_missing = false;
+        keys = 0;
     }
-    s_lift_touch_keys.store(lift_keys);
-    s_touch_read_ms.store(static_cast<uint32_t>(esp_timer_get_time() / 1000));
     if (keys != s_touch_keys && !stop && !estop) {
-        control_cmd_t cmd = CMD_STOP;
+        control_cmd_t cmd = keys == 0 && !overlay && !s_touch_release_required
+            ? CMD_MANUAL_RELEASE : CMD_STOP;
         switch (keys) {
-        case 1: cmd = CMD_FORWARD; break;
-        case 2: cmd = CMD_REVERSE; break;
         case 4: cmd = CMD_LEFT; break;
         case 8: cmd = CMD_RIGHT; break;
-        case 5: cmd = CMD_FORWARD_LEFT; break;
-        case 9: cmd = CMD_FORWARD_RIGHT; break;
-        case 6: cmd = CMD_REVERSE_LEFT; break;
-        case 10: cmd = CMD_REVERSE_RIGHT; break;
         default: break;
         }
         s_pending_cmd = cmd;
     }
-    s_touch_keys = keys;
-    update_direction_button_colors();
+    if (keys != s_touch_keys) {
+        s_touch_keys = keys;
+        update_direction_button_colors();
+    }
+    const bool other_touch_active = touch_state.touch_lift_keys != 0 || touch_state.touch_cruise;
+    InputManager::instance().publishTouchDirection(static_cast<uint8_t>(keys));
     return !overlay && consumed;
 }
 
-unsigned SweeperUI::liftKeys()
+unsigned SweeperUI::liftKeys(bool *timed_out)
 {
-    const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
-    return now - s_touch_read_ms.load() <= 200 ? s_lift_touch_keys.load() : 0;
+    const InputManager::Snapshot input = InputManager::instance().read();
+    const unsigned keys = input.touch_lift_keys;
+    const bool stale = !input.touch_sample_us ||
+        esp_timer_get_time() - input.touch_sample_us > 200000;
+    if (timed_out) *timed_out = stale && keys != 0;
+    return stale ? 0 : keys;
+}
+
+bool SweeperUI::cruisePressed()
+{
+    const InputManager::Snapshot input = InputManager::instance().read();
+    const bool stale = !input.touch_sample_us ||
+        esp_timer_get_time() - input.touch_sample_us > 200000;
+    return !stale && input.touch_cruise;
 }
 
 control_cmd_t SweeperUI::takeCommand()
@@ -1234,7 +1394,8 @@ void SweeperUI::init(bool can_ok)
                 lv_obj_add_event_cb(b, manualButtonEvent, LV_EVENT_PRESS_LOST,
                                     (void *)(uintptr_t)cmd);
             } else if (cmd != CMD_NONE) {
-                lv_obj_add_event_cb(b, buttonEvent, LV_EVENT_CLICKED,
+                lv_obj_add_event_cb(b, buttonEvent,
+                                    cmd == CMD_SETTINGS ? LV_EVENT_LONG_PRESSED : LV_EVENT_CLICKED,
                                     (void *)(uintptr_t)cmd);
             }
             lv_obj_t *ic = lv_label_create(b);
@@ -1277,12 +1438,35 @@ void SweeperUI::init(bool can_ok)
         /* Tag/vehicle relative-position card. */
         lv_obj_t *dir = box(scr, 259, 4, kLidarCardWidth, kLidarCardHeight,
                             kMainBackground, 0x64748B, 8);
-        lv_obj_t *vehicle_background = lv_image_create(dir);
-        lv_image_set_src(vehicle_background, lidar_background_image());
-        lv_obj_set_style_image_opa(vehicle_background, LV_OPA_COVER, 0);
-        lv_obj_set_pos(vehicle_background, 106, kLidarOriginY - 139);
-        lv_obj_clear_flag(vehicle_background, LV_OBJ_FLAG_CLICKABLE);
-        m_diff_val = label(dir, "+0.0 deg", 280, 10, 140, 24,
+        for (uint8_t i = 0; i < 2; ++i) {
+            m_camera_preview_buffers[i] = static_cast<uint16_t *>(heap_caps_calloc(
+                kCameraPreviewWidth * kCameraPreviewHeight, sizeof(uint16_t),
+                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        }
+        if (m_camera_preview_buffers[0] && m_camera_preview_buffers[1]) {
+            m_camera_preview = lv_canvas_create(dir);
+            lv_canvas_set_buffer(m_camera_preview, m_camera_preview_buffers[0],
+                                 kCameraPreviewWidth, kCameraPreviewHeight,
+                                 LV_COLOR_FORMAT_RGB565);
+            lv_obj_set_pos(m_camera_preview, 0,
+                           kLidarCardHeight - kCameraPreviewHeight);
+            lv_obj_clear_flag(m_camera_preview, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_flag(m_camera_preview, LV_OBJ_FLAG_HIDDEN);
+            m_camera_fps = lv_label_create(m_camera_preview);
+            lv_label_set_text(m_camera_fps, "-- FPS");
+            lv_obj_align(m_camera_fps, LV_ALIGN_TOP_LEFT, 4, 4);
+            lv_obj_set_style_text_font(m_camera_fps, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_color(m_camera_fps, lv_color_white(), 0);
+            lv_obj_set_style_bg_color(m_camera_fps, lv_color_black(), 0);
+            lv_obj_set_style_bg_opa(m_camera_fps, LV_OPA_70, 0);
+            lv_obj_set_style_pad_hor(m_camera_fps, 4, 0);
+        } else {
+            heap_caps_free(m_camera_preview_buffers[0]);
+            heap_caps_free(m_camera_preview_buffers[1]);
+            m_camera_preview_buffers[0] = nullptr;
+            m_camera_preview_buffers[1] = nullptr;
+        }
+        m_diff_val = label(dir, "+0.0°", 280, 10, 140, 24,
                            &lv_font_montserrat_18, 0xFFFFFF, LV_TEXT_ALIGN_LEFT);
         m_avg_val = label(dir, "--- cm", 280, 34, 140, 24,
                           &lv_font_montserrat_18, 0xC9D1D9, LV_TEXT_ALIGN_LEFT);
@@ -1322,6 +1506,44 @@ void SweeperUI::init(bool can_ok)
             lv_obj_add_flag(range_canvas, LV_OBJ_FLAG_HIDDEN);
         }
         lv_obj_move_to_index(range_canvas, 2);
+        /* Cute cat eyes in the upper part of the 3 m ring. */
+        {
+            m_cat_eyes = lv_obj_create(dir);
+            lv_obj_set_pos(m_cat_eyes, kCatEyesX, kCatEyesY);
+            lv_obj_set_size(m_cat_eyes, kCatEyesWidth, kCatEyesHeight);
+            lv_obj_set_style_bg_opa(m_cat_eyes, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(m_cat_eyes, 0, 0);
+            lv_obj_set_style_pad_all(m_cat_eyes, 0, 0);
+            lv_obj_clear_flag(m_cat_eyes, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_clear_flag(m_cat_eyes, LV_OBJ_FLAG_CLICKABLE);
+            auto make_eye_part = [&](uint32_t color) {
+                lv_obj_t *part = lv_obj_create(m_cat_eyes);
+                lv_obj_set_style_radius(part, LV_RADIUS_CIRCLE, 0);
+                lv_obj_set_style_bg_color(part, lv_color_hex(color), 0);
+                lv_obj_set_style_bg_opa(part, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(part, 0, 0);
+                lv_obj_set_style_pad_all(part, 0, 0);
+                lv_obj_clear_flag(part, LV_OBJ_FLAG_CLICKABLE);
+                return part;
+            };
+            for (int i = 0; i < 2; ++i) {
+                m_cat_eye_outline[i] = make_eye_part(0x1F2937);
+                m_cat_eye_white[i] = make_eye_part(0xFFFFFF);
+                m_cat_eye_iris[i] = make_eye_part(0xA3D83F);
+                m_cat_eye_pupil[i] = make_eye_part(0x0A0A0F);
+                m_cat_eye_glint[i] = make_eye_part(0xFFFFFF);
+                lv_obj_set_size(m_cat_eye_outline[i], 54, 54);
+                lv_obj_set_size(m_cat_eye_white[i], 50, 50);
+                lv_obj_set_size(m_cat_eye_iris[i], 32, 32);
+                lv_obj_set_size(m_cat_eye_pupil[i], 16, 25);
+                lv_obj_set_size(m_cat_eye_glint[i], 6, 6);
+            }
+            m_cat_drawn_look = 99.0f;
+            m_cat_drawn_open = -1.0f;
+            m_cat_drawn_dilate = -1.0f;
+            m_cat_eye_timer = lv_timer_create(catEyeTimer, 33, this);
+            if (m_cat_eye_timer) catEyeTimer(m_cat_eye_timer);
+        }
         /* Range captions sit directly on the upper-right arc of each ring. */
         label(dir, "5 m", 451, 93, 44, 24,
               &lv_font_montserrat_18, kMainPurple);
@@ -1343,11 +1565,13 @@ void SweeperUI::init(bool can_ok)
                                  kTagStatusHeight, LV_COLOR_FORMAT_ARGB8888);
             lv_canvas_fill_bg(m_tag_status_canvas, lv_color_hex(kMainBackground), LV_OPA_TRANSP);
         }
-        /* A single canvas object provides exact fixed coordinates.  Captions
-           are drawn once; update() redraws only the value rectangles. */
+        /* Static captions stay on the canvas; live numbers are LVGL labels. */
         m_lidar_person_info = lv_canvas_create(dir);
-        lv_obj_set_pos(m_lidar_person_info, 252, 370);
-        lv_obj_set_size(m_lidar_person_info, 192, 60);
+        constexpr int pose_info_width = 192;
+        constexpr int pose_info_right_margin = 8;
+        lv_obj_set_pos(m_lidar_person_info,
+                       kLidarCardWidth - pose_info_width - pose_info_right_margin, 370);
+        lv_obj_set_size(m_lidar_person_info, pose_info_width, 60);
         lv_obj_clear_flag(m_lidar_person_info, LV_OBJ_FLAG_CLICKABLE);
         void *person_buf = heap_caps_calloc(192 * 60, 4,
                                             MALLOC_CAP_SPIRAM);
@@ -1365,9 +1589,7 @@ void SweeperUI::init(bool can_ok)
             ycb_hangul_draw(m_lidar_person_info, 92,  1, white, clear,
                             "cm", 1, true);
             ycb_hangul_draw(m_lidar_person_info, 128, 1, white, clear,
-                            "----", 1, true);
-            ycb_hangul_draw(m_lidar_person_info, 164, 1, white, clear,
-                            "deg", 1, true);
+                            "----°", 1, true);
             ycb_hangul_draw(m_lidar_person_info, 0,   21, white, clear,
                             "UWB", 1, true);
             ycb_hangul_draw(m_lidar_person_info, 64,  21, white, clear,
@@ -1375,9 +1597,7 @@ void SweeperUI::init(bool can_ok)
             ycb_hangul_draw(m_lidar_person_info, 92,  21, white, clear,
                             "cm", 1, true);
             ycb_hangul_draw(m_lidar_person_info, 128, 21, white, clear,
-                            "----", 1, true);
-            ycb_hangul_draw(m_lidar_person_info, 164, 21, white, clear,
-                            "deg", 1, true);
+                            "----°", 1, true);
             const lv_color_t yellow = lv_color_hex(kMainAmber);
             ycb_hangul_draw(m_lidar_person_info, 0,   41, yellow, clear,
                             "BRIDGE", 1, true);
@@ -1386,12 +1606,27 @@ void SweeperUI::init(bool can_ok)
             ycb_hangul_draw(m_lidar_person_info, 92,  41, yellow, clear,
                             "cm", 1, true);
             ycb_hangul_draw(m_lidar_person_info, 128, 41, yellow, clear,
-                            "----", 1, true);
-            ycb_hangul_draw(m_lidar_person_info, 164, 41, yellow, clear,
-                            "deg", 1, true);
+                            "----°", 1, true);
         } else {
             lv_obj_delete(m_lidar_person_info);
             m_lidar_person_info = nullptr;
+        }
+        if (m_lidar_person_info) {
+            for (int row = 0; row < 3; ++row) {
+                const int y = row * 20;
+                const uint32_t color = row == 2 ? kMainAmber : kMainText;
+                m_lidar_person_values[row][0] = label(m_lidar_person_info, "---",
+                    63, y, 28, 20, &lv_font_montserrat_14, color);
+                m_lidar_person_values[row][1] = label(m_lidar_person_info, "----°",
+                    126, y, 60, 20, &lv_font_montserrat_14, color);
+                for (int col = 0; col < 2; ++col) {
+                    lv_obj_set_style_bg_color(m_lidar_person_values[row][col],
+                                              lv_color_hex(kMainBackground), 0);
+                    lv_obj_set_style_bg_opa(m_lidar_person_values[row][col],
+                                            LV_OPA_COVER, 0);
+                    lv_obj_set_style_pad_all(m_lidar_person_values[row][col], 0, 0);
+                }
+            }
         }
         /* Faint left/right boundaries of the configured LiDAR detection
            sector, extending from the sensor origin to the absolute 5 m ring. */
@@ -1415,10 +1650,8 @@ void SweeperUI::init(bool can_ok)
             lv_obj_clear_flag(m_lidar_points[i], LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_flag(m_lidar_points[i], LV_OBJ_FLAG_HIDDEN);
         }
-        /* Create PERSON directly on LVGL's top layer.  Its layer order is
-           fixed once; update() changes position only and never calls
-           lv_obj_move_foreground(), avoiding the previous refresh stall. */
-        m_lidar_person_marker = lv_canvas_create(lv_layer_top());
+        /* Keep the marker above the plot and below the settings overlay. */
+        m_lidar_person_marker = lv_canvas_create(scr);
         lv_obj_set_pos(m_lidar_person_marker, 259 + kLidarOriginX - 12,
                        4 + kLidarOriginY - 14);
         lv_obj_set_size(m_lidar_person_marker, 24, 28);
@@ -1477,22 +1710,27 @@ void SweeperUI::init(bool can_ok)
         lv_obj_clear_flag(m_vehicle, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(m_vehicle, vehicleDrawEvent,
                             LV_EVENT_DRAW_MAIN, this);
-        m_vehicle_info = label(dir, "0 deg  |  0 cm  |  PWM 0%",
+        m_vehicle_info = label(dir, "0°  |  0 cm  |  PWM 0%",
                                110, 360, 292, 24,
                                &lv_font_montserrat_14, 0xC9D1D9);
         lv_obj_add_flag(m_vehicle_info, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(m_vehicle);
+        // Establish radar stacking once so updates don't invalidate all layers.
+        if (m_lidar_rays[0]) lv_obj_move_foreground(m_lidar_rays[0]);
+        for (lv_obj_t *point : m_lidar_points)
+            if (point) lv_obj_move_foreground(point);
+        if (m_dir_line) lv_obj_move_to_index(m_dir_line, 1);
+        if (m_dir_target) lv_obj_move_foreground(m_dir_target);
         }
-        m_tag_a2_distance = label(dir, "A2: -- cm", 8, 8, 144, 24,
+        m_tag_a2_distance = label(dir, "A2: -- cm", 8, 56, 144, 24,
                                   &lv_font_montserrat_18, kMainAmber,
                                   LV_TEXT_ALIGN_LEFT);
         lv_obj_clear_flag(m_tag_a2_distance, LV_OBJ_FLAG_CLICKABLE);
-        /* UWB ranges share the LiDAR tile's vertical center. A0 is aligned to
-           the tile's right edge; A1 starts at the tile's left edge. */
-        m_val_dl = label(dir, "A0: --- cm", 360, 213, 144, 24,
+        /* Stack the three UWB ranges in the upper-left corner. */
+        m_val_dl = label(dir, "A0: --- cm", 8, 8, 144, 24,
                          &lv_font_montserrat_18, 0xFFFFFF,
-                         LV_TEXT_ALIGN_RIGHT);
-        m_val_dr = label(dir, "A1: --- cm", 8, 213, 144, 24,
+                         LV_TEXT_ALIGN_LEFT);
+        m_val_dr = label(dir, "A1: --- cm", 8, 32, 144, 24,
                          &lv_font_montserrat_18, 0xFFFFFF,
                          LV_TEXT_ALIGN_LEFT);
         /* Follow mode uses the project's YCB 16x16 bitmap font at x2,
@@ -1532,16 +1770,17 @@ void SweeperUI::init(bool can_ok)
 
         /* Control area. */
         button(769,   4, 251, 118, LV_SYMBOL_SETTINGS, "설정",           CMD_SETTINGS,     0xF1F5F9);
-        m_btn_follow = button(4, 126, 251, 320, LV_SYMBOL_PLAY,
+        m_btn_follow = button(4, 126, 251, 157, LV_SYMBOL_PLAY,
                               "추종대기", CMD_FOLLOW_START, kFollowStoppedBackground);
         lv_obj_set_style_border_color(m_btn_follow, lv_color_hex(kMainRed), LV_PART_MAIN);
+        /* Follow tile: title, icon + brake, distance/steering. The RPM gauges
+           and L|R output live in a separate display-only tile below it. */
         m_icon_follow = lv_obj_get_child(m_btn_follow, 0);
-        lv_obj_set_style_text_font(m_icon_follow, &lv_font_montserrat_48, 0);
-        lv_obj_align(m_icon_follow, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_set_style_text_font(m_icon_follow, &lv_font_montserrat_28, 0);
+        lv_obj_set_width(m_icon_follow, 28);
+        lv_obj_set_style_text_align(m_icon_follow, LV_TEXT_ALIGN_CENTER, 0);
         m_lbl_follow = lv_obj_get_child(m_btn_follow, 1);
-        lv_obj_align(m_lbl_follow, LV_ALIGN_TOP_MID, 0, 8);
-        m_brake_status = label(m_btn_follow, "BRAKE UNKNOWN", 6, 82, 235, 26,
-                               &lv_font_montserrat_18, kMainRed);
+        draw_follow_title(m_icon_follow, m_lbl_follow, "추종대기");
         m_lift_buttons[0] = button(769, 126, 251, 157, LV_SYMBOL_UP,
                                    "상", CMD_NONE, 0xEFF6FF);
         m_lift_buttons[1] = button(769, 287, 251, 159, LV_SYMBOL_DOWN,
@@ -1550,59 +1789,218 @@ void SweeperUI::init(bool can_ok)
             s_lift_buttons[i] = m_lift_buttons[i];
             held_style(m_lift_buttons[i]);
         }
-        button(  4, 450, 251, 146, LV_SYMBOL_UP,       "전진",           CMD_FORWARD,      0xEFF6FF);
-        m_drive_card = box(m_btn_follow, 0, 202, 247, 112,
+        m_btn_fnr = button(  4, 450, 251, 146, LV_SYMBOL_UP,       "전진",           CMD_NONE,      0xEFF6FF);
+        // Direction comes from the hardware F/N/R switch; touching this tile is
+        // a momentary cruise key (hit-tested in touchPoints, see main.cpp).
+        lv_obj_clear_flag(m_btn_fnr, LV_OBJ_FLAG_CLICKABLE);
+        s_cruise_button = m_btn_fnr;
+        m_icon_fnr = lv_obj_get_child(m_btn_fnr, 0);
+        m_lbl_fnr = lv_obj_get_child(m_btn_fnr, 1);
+        lv_obj_align(m_icon_fnr, LV_ALIGN_TOP_MID, 0, 10);
+        lv_obj_align(m_lbl_fnr, LV_ALIGN_BOTTOM_MID, 0, -30);
+        // Brake relay state sits along the bottom of the FNR tile.
+        m_brake_status = label(m_btn_fnr, "BRAKE UNKNOWN", 4, 114, 239, 24,
+                               &lv_font_montserrat_18, kMainRed);
+        m_drive_card = box(m_btn_follow, 0, 66, 247, 84,
                            kMainBackground, 0x64748B, 0);
         lv_obj_set_style_bg_opa(m_drive_card, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(m_drive_card, 0, 0);
         lv_obj_clear_flag(m_drive_card, LV_OBJ_FLAG_CLICKABLE);
         auto fixed_korean = [&](const char *caption, int y) {
-            lv_obj_t *cv = lv_canvas_create(dir);
+            lv_obj_t *cv = lv_canvas_create(m_drive_card);
             lv_obj_set_style_image_recolor_opa(cv, LV_OPA_TRANSP,
                                                 LV_PART_MAIN | LV_STATE_ANY);
-            lv_obj_set_pos(cv, 8, y);
-            lv_obj_set_size(cv, 34, 26);
-            void *buf = heap_caps_calloc(34 * 26, 4, MALLOC_CAP_SPIRAM);
+            lv_obj_set_pos(cv, 24, y);
+            lv_obj_set_size(cv, 66, 34);
+            lv_obj_clear_flag(cv, LV_OBJ_FLAG_CLICKABLE);
+            void *buf = heap_caps_calloc(66 * 34, 4, MALLOC_CAP_SPIRAM);
             if (buf) {
-                lv_canvas_set_buffer(cv, buf, 34, 26,
+                lv_canvas_set_buffer(cv, buf, 66, 34,
                                      LV_COLOR_FORMAT_ARGB8888);
                 lv_canvas_fill_bg(cv, lv_color_hex(0x161B22), LV_OPA_TRANSP);
-                ycb_hangul_draw(cv, 0, 3, lv_color_hex(kMainText),
-                                lv_color_hex(0x161B22), caption, 1, true);
+                ycb_hangul_draw(cv, 0, 1, lv_color_hex(kMainText),
+                                lv_color_hex(0x161B22), caption, 2, true);
             }
         };
-        fixed_korean("거리", 386);
-        m_drive_distance = label(dir, "--", 44, 386, 60, 24,
-                                 &lv_font_montserrat_18, kMainMuted,
+        constexpr int kDriveRow0 = 4;
+        constexpr int kDriveRow1 = 44;
+        fixed_korean("거리", kDriveRow0);
+        m_drive_distance = label(m_drive_card, "--", 92, kDriveRow0 + 3, 96, 30,
+                                 &lv_font_montserrat_28, kMainMuted,
                                  LV_TEXT_ALIGN_RIGHT);
         lv_label_set_long_mode(m_drive_distance, LV_LABEL_LONG_CLIP);
-        label(dir, "cm", 106, 388, 24, 22,
-              &lv_font_montserrat_12, kMainMuted, LV_TEXT_ALIGN_LEFT);
-        fixed_korean("조향", 410);
-        m_drive_status = label(dir, "--", 44, 410, 60, 24,
-                               &lv_font_montserrat_18, kMainMuted,
+        label(m_drive_card, "cm", 194, kDriveRow0 + 11, 36, 22,
+              &lv_font_montserrat_18, kMainText, LV_TEXT_ALIGN_LEFT);
+        fixed_korean("조향", kDriveRow1);
+        m_drive_status = label(m_drive_card, "--", 92, kDriveRow1 + 3, 96, 30,
+                               &lv_font_montserrat_28, kMainMuted,
                                LV_TEXT_ALIGN_RIGHT);
         lv_label_set_long_mode(m_drive_status, LV_LABEL_LONG_CLIP);
-        label(dir, "°", 106, 410, 13, 24,
-              &lv_font_montserrat_18, kMainMuted, LV_TEXT_ALIGN_LEFT);
-        /* Keep the captions and separators static. Only the two numeric
-           labels are refreshed, avoiding unnecessary redraws. */
-        m_drive_l_pwm = label(m_drive_card, "+0%", 4, 48, 88, 30,
-                              &lv_font_montserrat_24, 0xC9D1D9,
-                              LV_TEXT_ALIGN_RIGHT);
-        label(m_drive_card, "L | R", 94, 48, 59, 30,
-              &lv_font_montserrat_24, 0xC9D1D9, LV_TEXT_ALIGN_CENTER);
-        m_drive_r_pwm = label(m_drive_card, "+0%", 155, 48, 88, 30,
-                              &lv_font_montserrat_24, 0xC9D1D9,
-                              LV_TEXT_ALIGN_LEFT);
-
-        /* Actual motor RPM feedback from CAN 0x5B8, left then right. */
-        m_drive_m1_rpm = label(m_drive_card,
-                               "RPM --- | ---",
-                               2, 84, 243, 20,
-                               &lv_font_montserrat_18, 0xFFFFFF,
-                               LV_TEXT_ALIGN_CENTER);
-        button(259, 450, 251, 146, LV_SYMBOL_DOWN,     "후진",           CMD_REVERSE,      0xEFF6FF);
+        label(m_drive_card, "°", 194, kDriveRow1 + 3, 20, 30,
+              &lv_font_montserrat_28, kMainText, LV_TEXT_ALIGN_LEFT);
+        /* Actual motor RPM feedback from CAN 0x5B8 as two half-dial gauges
+           (0..5000 rpm, magnitude) in a separate display-only tile matching
+           the right-hand lift tile split. Only the follow tile takes touch. */
+        {
+            static const char *rpm_ticks[] = {"0", "1", "2", "3", "4", "5", nullptr};
+            constexpr int kGaugeSize = 116;
+            constexpr int kGaugeTop = 12;
+            constexpr int kCenterY = kGaugeTop + kGaugeSize / 2;
+            lv_obj_t *rpm_tile = box(scr, 4, 287, 251, 159, 0xEFF6FF, 0x64748B, 0);
+            lv_obj_set_style_border_width(rpm_tile, 2, 0);
+            lv_obj_clear_flag(rpm_tile, LV_OBJ_FLAG_CLICKABLE);
+            label(rpm_tile, "x1000 rpm", 0, kCenterY + 28,
+                  247, 14, &lv_font_montserrat_12, kMainMuted);
+            /* Keep the captions and separators static. Only the two numeric
+               labels are refreshed, avoiding unnecessary redraws. */
+            m_drive_l_pwm = label(rpm_tile, "+0%", 4, 122, 88, 28,
+                                  &lv_font_montserrat_24, 0xC9D1D9,
+                                  LV_TEXT_ALIGN_RIGHT);
+            label(rpm_tile, "L | R", 94, 122, 59, 28,
+                  &lv_font_montserrat_24, 0xC9D1D9, LV_TEXT_ALIGN_CENTER);
+            m_drive_r_pwm = label(rpm_tile, "+0%", 155, 122, 88, 28,
+                                  &lv_font_montserrat_24, 0xC9D1D9,
+                                  LV_TEXT_ALIGN_LEFT);
+            for (int i = 0; i < 2; ++i) {
+                const int x = i == 0 ? 4 : 127;
+                lv_obj_t *g = lv_scale_create(rpm_tile);
+                lv_obj_set_pos(g, x, kGaugeTop);
+                lv_obj_set_size(g, kGaugeSize, kGaugeSize);
+                lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, LV_PART_MAIN);
+                lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
+                lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
+                lv_obj_set_style_arc_color(g, lv_color_hex(kMainText), LV_PART_MAIN);
+                lv_obj_set_style_arc_width(g, 2, LV_PART_MAIN);
+                lv_scale_set_mode(g, LV_SCALE_MODE_ROUND_INNER);
+                lv_scale_set_range(g, 0, 5000);
+                // 9 o'clock (0) clockwise over 12 o'clock to 3 o'clock (5000).
+                lv_scale_set_rotation(g, 180);
+                lv_scale_set_angle_range(g, 180);
+                lv_scale_set_total_tick_count(g, 26);
+                lv_scale_set_major_tick_every(g, 5);
+                lv_scale_set_label_show(g, true);
+                lv_scale_set_text_src(g, rpm_ticks);
+                lv_obj_set_style_text_font(g, &lv_font_montserrat_12, LV_PART_INDICATOR);
+                lv_obj_set_style_text_color(g, lv_color_hex(kMainText), LV_PART_INDICATOR);
+                lv_obj_set_style_line_color(g, lv_color_hex(kMainText), LV_PART_INDICATOR);
+                lv_obj_set_style_line_width(g, 3, LV_PART_INDICATOR);
+                lv_obj_set_style_length(g, 10, LV_PART_INDICATOR);
+                lv_obj_set_style_pad_radial(g, 4, LV_PART_INDICATOR);
+                lv_obj_set_style_line_color(g, lv_color_hex(0x94A3B8), LV_PART_ITEMS);
+                lv_obj_set_style_line_width(g, 1, LV_PART_ITEMS);
+                lv_obj_set_style_length(g, 5, LV_PART_ITEMS);
+                lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_t *needle = lv_line_create(g);
+                lv_obj_set_style_line_color(needle, lv_color_hex(kMainRed), 0);
+                lv_obj_set_style_line_width(needle, 3, 0);
+                lv_obj_set_style_line_rounded(needle, true, 0);
+                lv_obj_clear_flag(needle, LV_OBJ_FLAG_CLICKABLE);
+                lv_scale_set_line_needle_value(g, needle, kGaugeSize / 2 - 8, 0);
+                lv_obj_t *hub = lv_obj_create(rpm_tile);
+                lv_obj_set_size(hub, 10, 10);
+                lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, 0);
+                lv_obj_set_style_bg_color(hub, lv_color_hex(kMainRed), 0);
+                lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(hub, 0, 0);
+                lv_obj_set_style_pad_all(hub, 0, 0);
+                lv_obj_clear_flag(hub, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_clear_flag(hub, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_pos(hub, x + kGaugeSize / 2 - 5, kCenterY - 5);
+                m_rpm_gauge[i] = g;
+                m_rpm_needle[i] = needle;
+                m_rpm_hub[i] = hub;
+                m_rpm_value[i] = label(rpm_tile, i == 0 ? "L ---" : "R ---",
+                                       x, kCenterY + 4, kGaugeSize, 24,
+                                       &lv_font_montserrat_18, kMainText);
+                lv_obj_clear_flag(m_rpm_value[i], LV_OBJ_FLAG_CLICKABLE);
+            }
+        }
+        lv_obj_t *btn_reverse = box(scr, 259, 450, 251, 146, 0xEFF6FF, 0x64748B, 0);
+        // Pure display: no beep (Buzzer::attachToTree skips non-clickable
+        // objects) and no command dispatch for this tile.
+        lv_obj_clear_flag(btn_reverse, LV_OBJ_FLAG_CLICKABLE);
+        /* AN2 manual speed-limit gauge fills the reverse tile; no icon/label,
+           only the gauge. Ticks sweep the left semicircle (0% at 6 o'clock to
+           MAX at 12 o'clock through 9 o'clock), minor/major tick sizes, a
+           pivot hub at the needle's center, and a right-side "xx%" readout
+           level with that pivot. */
+        m_limit_gauge = lv_scale_create(btn_reverse);
+        lv_obj_set_size(m_limit_gauge, 110, 110);
+        lv_obj_align(m_limit_gauge, LV_ALIGN_LEFT_MID, 10, 0);
+        lv_obj_set_style_bg_opa(m_limit_gauge, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(m_limit_gauge, 0, LV_PART_MAIN);
+        lv_obj_set_style_arc_opa(m_limit_gauge, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(m_limit_gauge, 2, LV_PART_MAIN);
+        lv_scale_set_mode(m_limit_gauge, LV_SCALE_MODE_ROUND_OUTER);
+        lv_scale_set_range(m_limit_gauge, 0, 100);
+        lv_scale_set_angle_range(m_limit_gauge, 180);
+        lv_scale_set_rotation(m_limit_gauge, 90);
+        // 21 ticks every 5%, with every 5th (0/25/50/75/100) drawn major.
+        lv_scale_set_total_tick_count(m_limit_gauge, 21);
+        lv_scale_set_major_tick_every(m_limit_gauge, 5);
+        lv_scale_set_label_show(m_limit_gauge, false);
+        lv_obj_set_style_line_color(m_limit_gauge, lv_color_hex(kMainMuted), LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(m_limit_gauge, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_length(m_limit_gauge, 12, LV_PART_INDICATOR);
+        lv_obj_set_style_line_color(m_limit_gauge, lv_color_hex(0x94A3B8), LV_PART_ITEMS);
+        lv_obj_set_style_line_width(m_limit_gauge, 1, LV_PART_ITEMS);
+        lv_obj_set_style_length(m_limit_gauge, 6, LV_PART_ITEMS);
+        lv_obj_clear_flag(m_limit_gauge, LV_OBJ_FLAG_CLICKABLE);
+        m_limit_needle = lv_line_create(m_limit_gauge);
+        lv_obj_set_style_line_color(m_limit_needle, lv_color_hex(kMainRed), 0);
+        lv_obj_set_style_line_width(m_limit_needle, 4, 0);
+        lv_obj_set_style_line_rounded(m_limit_needle, true, 0);
+        lv_obj_clear_flag(m_limit_needle, LV_OBJ_FLAG_CLICKABLE);
+        lv_scale_set_line_needle_value(m_limit_gauge, m_limit_needle, -12, 0);
+        // Needle pivot hub, centered on the scale's rotation point.
+        lv_obj_t *limit_pivot = lv_obj_create(btn_reverse);
+        lv_obj_set_size(limit_pivot, 14, 14);
+        lv_obj_set_style_radius(limit_pivot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(limit_pivot, lv_color_hex(kMainRed), 0);
+        lv_obj_set_style_bg_opa(limit_pivot, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(limit_pivot, 2, 0);
+        lv_obj_set_style_border_color(limit_pivot, lv_color_hex(kMainBackground), 0);
+        lv_obj_set_style_pad_all(limit_pivot, 0, 0);
+        lv_obj_clear_flag(limit_pivot, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(limit_pivot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align_to(limit_pivot, m_limit_gauge, LV_ALIGN_CENTER, 0, 0);
+        // "0" / "MAX" end labels, shifted to the right of the tick ends.
+        lv_obj_t *limit_zero = lv_label_create(btn_reverse);
+        lv_label_set_text(limit_zero, "0");
+        lv_obj_set_style_text_font(limit_zero, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(limit_zero, lv_color_hex(kMainMuted), 0);
+        lv_obj_align_to(limit_zero, m_limit_gauge, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, -2);
+        lv_obj_t *limit_max = lv_label_create(btn_reverse);
+        lv_label_set_text(limit_max, "MAX");
+        lv_obj_set_style_text_font(limit_max, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(limit_max, lv_color_hex(kMainMuted), 0);
+        lv_obj_align_to(limit_max, m_limit_gauge, LV_ALIGN_OUT_TOP_RIGHT, 0, 2);
+        // Keep captions and percent units fixed; only the 7-segment digits
+        // are repainted when their corresponding ADC value changes.
+        auto make_percent_digits = [&](int y, const char *caption) -> lv_obj_t * {
+            label(btn_reverse, caption, 130, y, 84, 16,
+                  &lv_font_montserrat_12, kMainMuted);
+            lv_obj_t *digits = lv_canvas_create(btn_reverse);
+            constexpr int kDigitsWidth = 84;  // ycb_7seg_width(2, 3)
+            constexpr int kDigitsHeight = 34; // ycb_7seg_height(2)
+            lv_obj_set_pos(digits, 130, y + 14);
+            lv_obj_set_size(digits, kDigitsWidth, kDigitsHeight);
+            lv_obj_clear_flag(digits, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_clear_flag(digits, LV_OBJ_FLAG_SCROLLABLE);
+            void *buffer = heap_caps_calloc(kDigitsWidth * kDigitsHeight, 4,
+                                             MALLOC_CAP_SPIRAM);
+            if (buffer) {
+                lv_canvas_set_buffer(digits, buffer, kDigitsWidth, kDigitsHeight,
+                                     LV_COLOR_FORMAT_ARGB8888);
+                lv_canvas_fill_bg(digits, lv_color_hex(kMainBackground), LV_OPA_TRANSP);
+            }
+            label(btn_reverse, "%", 216, y + 25, 24, 22,
+                  &lv_font_montserrat_18, kMainText);
+            return buffer ? digits : nullptr;
+        };
+        m_limit_digits = make_percent_digits(16, "LIMIT");
+        m_throttle_digits = make_percent_digits(77, "THROTTLE");
         button(514, 450, 251, 146, LV_SYMBOL_LEFT,     "좌회전",         CMD_LEFT,         0xFAF5FF);
         button(769, 450, 251, 146, LV_SYMBOL_RIGHT,    "우회전",         CMD_RIGHT,        0xFAF5FF);
 
@@ -1614,13 +2012,14 @@ void SweeperUI::init(bool can_ok)
            heading as a normal LVGL label instead of another ARGB8888 canvas;
            an extra Hangul canvas pushed the software renderer into a
            continuous glyph-allocation loop during the first screen draw. */
-        m_estop_source = label(m_estop_popup, "E-STOP     GPIO2",
+        m_estop_source = label(m_estop_popup, "Emergency-STOP",
                                12, 14, 482, 36,
                                &lv_font_montserrat_24, kMainRed,
                                LV_TEXT_ALIGN_CENTER);
         lv_obj_add_flag(m_estop_popup, LV_OBJ_FLAG_HIDDEN);
 
         /* Sensor and control settings share the same light two-column layout. */
+        if (m_lidar_person_marker) lv_obj_move_foreground(m_lidar_person_marker);
         s_settings_overlay = box(scr, 0, 0, 1024, 600, kMainBackground, kMainBackground);
         lv_obj_t *title_panel = box(s_settings_overlay, 8, 8, 408, 84,
                                     kSettingsSurface, kSettingsBorder, 10);
@@ -1674,19 +2073,19 @@ void SweeperUI::init(bool can_ok)
         setting_header_button(424, "취소", 4, 0x334155);
         setting_header_button(624, "저장", 5, 0x166534);
         setting_header_button(824, "공장초기화", 6, 0x991B1B);
-        constexpr int setting_name_width = 360;
+        constexpr int setting_name_width = 300;
         constexpr int setting_row_width = 504;
-        constexpr int setting_row_height = 43;
+        constexpr int setting_row_height = 38;
         constexpr int setting_value_x = setting_name_width + 10;
         constexpr int setting_value_width = setting_row_width - setting_value_x - 2;
         lv_obj_t *settings_grid = box(s_settings_overlay, 6, 98,
-            2 * setting_row_width + 4, 8 * setting_row_height + 4,
+            2 * setting_row_width + 4, 9 * setting_row_height + 4,
             kMainBackground, kSettingsBorder);
         lv_obj_set_style_border_width(settings_grid, 2, 0);
         lv_obj_clear_flag(settings_grid, LV_OBJ_FLAG_CLICKABLE);
         for (int i = 0; i < kVisibleSettingCount; ++i) {
-            int col = i / 8;
-            int row = i % 8;
+            int col = i / 9;
+            int row = i % 9;
             lv_obj_t *r = box(s_settings_overlay, 8 + col * setting_row_width,
                               100 + row * setting_row_height,
                               setting_row_width, setting_row_height,
@@ -1701,10 +2100,10 @@ void SweeperUI::init(bool can_ok)
             lv_obj_add_flag(cv, LV_OBJ_FLAG_EVENT_BUBBLE);
             lv_obj_set_style_image_recolor_opa(cv, LV_OPA_TRANSP,
                                                 LV_PART_MAIN | LV_STATE_ANY);
-            lv_obj_set_pos(cv, 8, 1); lv_obj_set_size(cv, setting_name_width, 39);
-            void *buf = heap_caps_calloc(setting_name_width * 39, 4, MALLOC_CAP_SPIRAM);
+            lv_obj_set_pos(cv, 8, 1); lv_obj_set_size(cv, setting_name_width, setting_row_height - 2);
+            void *buf = heap_caps_calloc(setting_name_width * (setting_row_height - 2), 4, MALLOC_CAP_SPIRAM);
             if (buf) {
-                lv_canvas_set_buffer(cv, buf, setting_name_width, 39, LV_COLOR_FORMAT_ARGB8888);
+                lv_canvas_set_buffer(cv, buf, setting_name_width, setting_row_height - 2, LV_COLOR_FORMAT_ARGB8888);
                 lv_canvas_fill_bg(cv, lv_color_hex(kMainBackground), LV_OPA_TRANSP);
             }
             lv_obj_t *value_box = box(r, setting_value_x, 1, setting_value_width,
@@ -1714,7 +2113,7 @@ void SweeperUI::init(bool can_ok)
             lv_obj_add_flag(value_box, LV_OBJ_FLAG_EVENT_BUBBLE);
             s_setting_values[i] = label(value_box, "0", 0, 0, setting_value_width - 4,
                 LV_SIZE_CONTENT, &lv_font_montserrat_20, kMainText, LV_TEXT_ALIGN_RIGHT);
-            lv_label_set_long_mode(s_setting_values[i], LV_LABEL_LONG_WRAP);
+            lv_label_set_long_mode(s_setting_values[i], LV_LABEL_LONG_MODE_CLIP);
             lv_obj_align(s_setting_values[i], LV_ALIGN_RIGHT_MID, -2, 0);
             lv_obj_add_flag(s_setting_values[i], LV_OBJ_FLAG_EVENT_BUBBLE);
         }
@@ -1822,6 +2221,7 @@ void SweeperUI::init(bool can_ok)
         refresh_setting_ui();
         createAnchorDialog();
         lv_obj_add_flag(s_settings_overlay, LV_OBJ_FLAG_HIDDEN);
+        s_touch_controls_blocked.store(false);
 
         /* Compatibility objects used by update(); hidden in this layout. */
         m_led_l = lv_led_create(scr); lv_obj_add_flag(m_led_l, LV_OBJ_FLAG_HIDDEN);
@@ -1832,7 +2232,7 @@ void SweeperUI::init(bool can_ok)
         m_dir_txt = lv_label_create(scr); lv_obj_add_flag(m_dir_txt, LV_OBJ_FLAG_HIDDEN);
         m_arc_l = make_arc(scr, 0); lv_obj_add_flag(m_arc_l, LV_OBJ_FLAG_HIDDEN);
         m_arc_r = make_arc(scr, 0); lv_obj_add_flag(m_arc_r, LV_OBJ_FLAG_HIDDEN);
-        Buzzer::instance().initialize(GPIO_NUM_1);
+        Buzzer::instance().initialize();
         Buzzer::instance().attachToTree(scr);
     }
     return;
@@ -2105,7 +2505,8 @@ void SweeperUI::init(bool can_ok)
         lv_obj_set_size(btn, w, 34);
         lv_obj_set_style_bg_color(btn, lv_color_hex(color), LV_PART_MAIN);
         lv_obj_set_style_radius(btn, 6, LV_PART_MAIN);
-        lv_obj_add_event_cb(btn, buttonEvent, LV_EVENT_CLICKED,
+        lv_obj_add_event_cb(btn, buttonEvent,
+                            cmd == CMD_SETTINGS ? LV_EVENT_LONG_PRESSED : LV_EVENT_CLICKED,
                             (void *)(uintptr_t)cmd);
 
         lv_obj_t *lbl = lv_label_create(btn);
@@ -2147,13 +2548,144 @@ void SweeperUI::init(bool can_ok)
 /* ═══════════════════════════════════════════════════════════
  *  SweeperUI::update()
  * ═══════════════════════════════════════════════════════════ */
+void SweeperUI::updateCameraFps(unsigned fps)
+{
+    if (m_camera_fps) lv_label_set_text_fmt(m_camera_fps, "%u FPS", fps);
+}
+
+bool SweeperUI::prepareCameraFrame(const uint16_t *rgb565, uint32_t width,
+                                   uint32_t height, const PersonBox *boxes,
+                                   size_t count)
+{
+    if (!cameraEnabled() || !rgb565 || !width || !height || !m_camera_preview ||
+        !m_camera_preview_buffers[0] || !m_camera_preview_buffers[1]) return false;
+
+    m_camera_preview_pending = 1u - m_camera_preview_front;
+    uint16_t *destination_buffer = m_camera_preview_buffers[m_camera_preview_pending];
+
+    /* Nearest-neighbour downscale is intentional: it is deterministic and
+       keeps the camera task light while LiDAR/UWB overlays remain crisp. */
+    uint32_t source_x[kCameraPreviewWidth];
+    for (uint32_t x = 0; x < kCameraPreviewWidth; ++x)
+        source_x[x] = x * width / kCameraPreviewWidth;
+    for (uint32_t y = 0; y < kCameraPreviewHeight; ++y) {
+        const uint32_t source_y = y * height / kCameraPreviewHeight;
+        const uint16_t *source = rgb565 + source_y * width;
+        uint16_t *destination = destination_buffer + y * kCameraPreviewWidth;
+        for (uint32_t x = 0; x < kCameraPreviewWidth; ++x)
+            destination[x] = source[source_x[x]];
+    }
+    auto draw_marker = [&](int center_x, int center_y) {
+        constexpr uint16_t green = 0x07e0;
+        constexpr uint16_t outline = 0x0000;
+        constexpr int radius = 8;
+        constexpr int inner_radius = radius - 2;
+        for (int dy = -radius; dy <= radius; ++dy) {
+            const int y = center_y + dy;
+            if (y < 0 || y >= kCameraPreviewHeight) continue;
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const int x = center_x + dx;
+                const int distance_sq = dx * dx + dy * dy;
+                if (x >= 0 && x < kCameraPreviewWidth && distance_sq <= radius * radius) {
+                    destination_buffer[y * kCameraPreviewWidth + x] =
+                        distance_sq <= inner_radius * inner_radius ? green : outline;
+                }
+            }
+        }
+    };
+    for (size_t i = 0; i < count; ++i) {
+        const auto &box = boxes[i];
+        const int x1 = std::clamp(box.x1, 0, int(width) - 1) * kCameraPreviewWidth / int(width);
+        const int x2 = std::clamp(box.x2, 0, int(width) - 1) * kCameraPreviewWidth / int(width);
+        const int y1 = std::clamp(box.y1, 0, int(height) - 1) * kCameraPreviewHeight / int(height);
+        const int y2 = std::clamp(box.y2, 0, int(height) - 1) * kCameraPreviewHeight / int(height);
+        if (x2 > x1 && y2 > y1) draw_marker((x1 + x2) / 2, (y1 + y2) / 2);
+    }
+    return true;
+}
+
+void SweeperUI::commitCameraFrame()
+{
+    if (!m_camera_preview || !m_camera_preview_buffers[m_camera_preview_pending]) return;
+    m_camera_preview_front = m_camera_preview_pending;
+    lv_canvas_set_buffer(m_camera_preview, m_camera_preview_buffers[m_camera_preview_front],
+                         kCameraPreviewWidth, kCameraPreviewHeight,
+                         LV_COLOR_FORMAT_RGB565);
+    lv_obj_clear_flag(m_camera_preview, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(m_camera_preview);
+}
+
+void SweeperUI::updateLiftVisual(uint8_t lift_bits)
+{
+    if (m_lift_visual == lift_bits) return;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!m_lift_buttons[i]) continue;
+        if (lift_bits == LiftControl::encode(1u << i))
+            lv_obj_add_state(m_lift_buttons[i], LV_STATE_PRESSED);
+        else
+            lv_obj_remove_state(m_lift_buttons[i], LV_STATE_PRESSED);
+    }
+    m_lift_visual = lift_bits;
+}
+
 void SweeperUI::update(const robot_t &d)
 {
-    if (OtaUpdate::settingsVisible()) return;
-    const unsigned remote_keys = d.remote_age_ms <= 300 ? d.remote_keys & 0x0Fu : 0u;
+    setLatestRobotSnapshot(d);
+    if (m_camera_preview && !cameraEnabled())
+        lv_obj_add_flag(m_camera_preview, LV_OBJ_FLAG_HIDDEN);
+    const unsigned remote_keys =
+        d.remote_age_ms <= 300 ? d.remote_keys & 0x0Fu : 0u;
     if (remote_keys != s_remote_direction_keys) {
         s_remote_direction_keys = remote_keys;
         update_direction_button_colors();
+    }
+    if (OtaUpdate::settingsVisible()) return;
+
+    // CAN reports the driver's relay command, not physical brake feedback.
+    const int brake_state = (!d.can_rx_ok || d.can_rx_age_ms > 500) ? 0 :
+                            (d.can_brake_applied ? 1 : 2);
+    const bool brake_visual_changed = m_brake_visual_state != brake_state;
+    {
+        const uint8_t fnr_bits = d.pca_input_bits & 0x03;
+        const int8_t fnr_dir = fnr_bits == 0x01 ? 1 : fnr_bits == 0x02 ? 2 : 0; // 0=N,1=F,2=R
+        const bool braked = brake_state == 1;
+        // E-stop (latched until reboot) wins over brake and FNR.
+        const bool estop_shown = d.pca_emergency || d.gpio_emergency ||
+                                 d.can_emergency || d.state == S_ESTOP;
+        const int8_t fnr_visual = estop_shown ? 6 :
+                                  (int8_t)(fnr_dir + (braked ? 3 : 0));
+        if (m_btn_fnr && m_lbl_fnr && m_fnr_visual != fnr_visual) {
+            // Brake applied overrides with a dark red tile; otherwise
+            // Forward=green, Reverse=red, Neutral=gray.
+            const bool white = braked || estop_shown;
+            lv_obj_set_style_bg_color(m_btn_fnr, lv_color_hex(
+                estop_shown ? kMainRed :
+                braked ? 0x7F1D1D :
+                fnr_dir == 1 ? kFollowActiveBackground :
+                fnr_dir == 2 ? kFollowStoppedBackground : 0xE2E8F0), LV_PART_MAIN);
+            lv_obj_set_style_border_color(m_btn_fnr, lv_color_hex(
+                estop_shown ? 0x7F1D1D :
+                braked ? 0x450A0A :
+                fnr_dir == 1 ? kMainGreen : fnr_dir == 2 ? kMainRed : kMainMuted), LV_PART_MAIN);
+            const uint32_t fg = white ? 0xFFFFFF : kMainText;
+            draw_button_korean(m_lbl_fnr,
+                estop_shown ? "비상정지" :
+                fnr_dir == 1 ? "전진" : fnr_dir == 2 ? "후진" : "중립", fg);
+            if (m_icon_fnr) {
+                lv_label_set_text(m_icon_fnr,
+                    estop_shown ? LV_SYMBOL_WARNING :
+                    fnr_dir == 1 ? LV_SYMBOL_UP : fnr_dir == 2 ? LV_SYMBOL_DOWN : LV_SYMBOL_STOP);
+                lv_obj_set_style_text_color(m_icon_fnr, lv_color_hex(fg), 0);
+            }
+            m_fnr_visual = fnr_visual;
+        }
+        if (m_brake_status && (brake_visual_changed || m_brake_label_white != (braked || estop_shown))) {
+            m_brake_label_white = braked || estop_shown;
+            lv_label_set_text(m_brake_status, brake_state == 1 ? "BRAKE APPLIED" :
+                             brake_state == 2 ? "BRAKE RELEASED" : "BRAKE UNKNOWN");
+            lv_obj_set_style_text_color(m_brake_status, lv_color_hex(
+                m_brake_label_white ? 0xFFFFFF : brake_state == 2 ? kMainGreen : kMainRed), 0);
+        }
     }
 
     char measurement_message[sizeof(s_anchor_message)];
@@ -2172,17 +2704,7 @@ void SweeperUI::update(const robot_t &d)
 
     const int follow_mode = (int)lroundf(settingValue(21));
 
-    // CAN reports the driver's relay command, not physical brake feedback.
-    const int brake_state = (!d.can_rx_ok || d.can_rx_age_ms > 500) ? 0 :
-                            (d.can_brake_applied ? 1 : 2);
-    const bool brake_visual_changed = m_brake_visual_state != brake_state;
-    if (m_brake_status && brake_visual_changed) {
-        lv_label_set_text(m_brake_status, brake_state == 1 ? "BRAKE APPLIED" :
-                         brake_state == 2 ? "BRAKE RELEASED" : "BRAKE UNKNOWN");
-        lv_obj_set_style_text_color(m_brake_status, lv_color_hex(
-            brake_state == 1 ? kMainAmber : brake_state == 2 ? kMainGreen : kMainRed), 0);
-        m_brake_visual_state = brake_state;
-    }
+    if (brake_visual_changed) m_brake_visual_state = brake_state;
 
     const int charge_alarm_decivolts = (int)lroundf(settingValue(8) * 10.0f);
     const bool low_voltage = d.can_rx_ok &&
@@ -2264,19 +2786,30 @@ void SweeperUI::update(const robot_t &d)
             (d.mask & 2) && d.remote_age_ms <= 300 ? kMainText : kMainAmber), 0);
     }
 
-    // Translate the filtered A2-based pose to the LiDAR display origin.
+    // Plot the tag on the front semicircle in vehicle-relative view.
     const auto installation = anchorInstallation();
     const auto a2 = UwbGeometry::frontAnchor(installation);
-    const bool show_tag = d.uwb_pose_valid && d.remote_age_ms <= 300 &&
-                          installation.configured && a2.valid;
+    const bool pair_pose = d.uwb_two_anchor_mode || d.tag_packet_version == 0;
+    const int64_t pose_now_us = esp_timer_get_time();
+    const bool tag_fresh = d.uwb_pose_valid && d.remote_age_ms <= 300 &&
+        (!d.uwb_two_anchor_mode ||
+         (d.uwb_pair_sample_us > 0 && pose_now_us - d.uwb_pair_sample_us <= 300000));
+    const bool show_tag = tag_fresh && (pair_pose || (installation.configured && a2.valid));
     float tag_left_cm = 0.0f;
     float tag_front_cm = 0.0f;
     float tag_display_angle_deg = 0.0f;
-    if (show_tag) {
+    if (show_tag && pair_pose) {
+        const float angle = d.uwb_angle_deg * 0.01745329252f;
+        const float lateral_cm = d.uwb_distance_cm * sinf(angle);
+        tag_left_cm = d.uwb_two_anchor_mode ? lateral_cm : -lateral_cm;
+        tag_front_cm = fabsf(d.uwb_distance_cm * cosf(angle));
+    } else if (show_tag) {
         const auto offset = UwbGeometry::lidarTagOffset(installation, a2,
             d.uwb_distance_cm, d.uwb_angle_deg, !d.uwb_pose_estimated);
         tag_left_cm = offset.left_cm;
-        tag_front_cm = offset.forward_cm;
+        tag_front_cm = fabsf(offset.forward_cm);
+    }
+    if (show_tag) {
         tag_display_angle_deg = atan2f(tag_left_cm, tag_front_cm) * 57.2957795f;
     }
     int diff = d.dR - d.dL;
@@ -2287,30 +2820,36 @@ void SweeperUI::update(const robot_t &d)
     int avg = (int)lroundf(center_dist);
     const bool pose_available = d.target_pose_valid &&
         (d.mask & 3) == 3 && d.remote_age_ms <= 300;
-    const bool pose_fresh = pose_available && !d.target_ranges_held;
-    const int64_t pose_now_us = esp_timer_get_time();
+    const bool pose_fresh = pose_available && !d.target_ranges_held &&
+                            !d.uwb_angle_held;
     if (pose_available) {
         m_pose_display_us = pose_now_us - (int64_t)d.remote_age_ms * 1000;
         m_pose_display_distance = center_dist;
         m_pose_display_angle = angle_deg;
     }
-    const bool pose_held = pose_available && d.target_ranges_held;
+    const bool pose_held = pose_available &&
+                           (d.target_ranges_held || d.uwb_angle_held);
     const bool uwb_position_valid = pose_available;
     const char *tag_reason = d.target_range_pair_error ? "거리 오류" :
         d.target_geometry_shadow ? "방향 불명" :
         pose_fresh ? (d.target_pose_corrected ? "위치 보정" : "TAG OK") :
+        d.uwb_angle_held ? "이전각 유지" :
         d.target_ranges_held ? "이전값 유지" :
         d.remote_age_ms >= tagStopWaitMs() ? "통신 끊김" :
         (d.mask & 3) == 0 ? "A0/A1 끊김" :
         !(d.mask & 1) ? "A0 끊김" :
         !(d.mask & 2) ? "A1 끊김" : "위치 오류";
-    if (d.tag_packet_version > 0) {
+    if (cameraEnabled() && d.uwb_two_anchor_mode && (d.tag_anchor_mask & 3) == 3 &&
+        !pose_available && !d.target_range_pair_error) {
+        tag_reason = "CAM WAIT";
+    } else if (d.tag_packet_version > 0 && anchorCount() == 3) {
         using UwbGeometry::ProjectionStatus;
         const auto status = d.tag_projection_status;
         if (d.remote_age_ms >= tagStopWaitMs()) {
             tag_reason = "통신 끊김";
         } else if (pose_available) {
-            tag_reason = pose_held ? "이전값 유지" :
+            tag_reason = d.uwb_angle_held ? "이전각 유지" :
+                pose_held ? "이전값 유지" :
                 d.uwb_pose_estimated ? "2앵커 추정" : "TAG OK";
         } else if (status != ProjectionStatus::MissingRanges &&
                    status != ProjectionStatus::Ok) {
@@ -2354,6 +2893,8 @@ void SweeperUI::update(const robot_t &d)
         }
     }
     if (m_tag_a2_distance) {
+        if (anchorCount() == 2) lv_obj_add_flag(m_tag_a2_distance, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_clear_flag(m_tag_a2_distance, LV_OBJ_FLAG_HIDDEN);
         const bool a2_valid = (d.tag_anchor_mask & 0x04) != 0 &&
                               d.remote_age_ms <= 300 && d.tag_distance_cm[2] > 0;
         if (a2_valid) {
@@ -2385,10 +2926,10 @@ void SweeperUI::update(const robot_t &d)
     char angle_text[32];
     snprintf(distance_text, sizeof(distance_text), "%.0f +/-%.0f cm",
              (double)center_dist,(double)d.target_distance_error_cm);
-    snprintf(angle_text, sizeof(angle_text), "%+.1f +/-%.1f deg",
+    snprintf(angle_text, sizeof(angle_text), "%+.1f° +/-%.1f°",
              (double)angle_deg,(double)d.target_angle_error_deg);
     lv_label_set_text(m_avg_val, uwb_position_valid ? distance_text : "-- cm");
-    lv_label_set_text(m_diff_val, uwb_position_valid ? angle_text : "-- deg");
+    lv_label_set_text(m_diff_val, uwb_position_valid ? angle_text : "--°");
 
     if (m_dir_target) {
         int target_x = kLidarOriginX;
@@ -2396,6 +2937,7 @@ void SweeperUI::update(const robot_t &d)
         if (show_tag) {
             constexpr float pixels_per_cm = kLidarFiveMeterRadius / 500.0f;
             target_x -= (int)lroundf(tag_left_cm * pixels_per_cm);
+            // The vehicle faces the bottom of the LiDAR display.
             target_y += (int)lroundf(tag_front_cm * pixels_per_cm);
             if (target_x != m_dir_target_center.x || target_y != m_dir_target_center.y) {
                 lv_obj_set_pos(m_dir_target, target_x - 12, target_y - 12);
@@ -2415,6 +2957,15 @@ void SweeperUI::update(const robot_t &d)
                 lv_obj_add_flag(m_dir_line, LV_OBJ_FLAG_HIDDEN);
             }
         }
+    }
+
+    /* Cat eyes look toward the follow target (screen left/right). */
+    if (uwb_position_valid) {
+        m_cat_look_target = std::clamp(-angle_deg / 45.0f, -1.0f, 1.0f);
+        m_cat_dilate_target = 0.0f;
+    } else {
+        m_cat_look_target = 0.0f;
+        m_cat_dilate_target = 1.0f;
     }
 
     /* LiDAR refresh remains independent of the TAG marker. */
@@ -2453,35 +3004,6 @@ void SweeperUI::update(const robot_t &d)
             set_line_segment(m_lidar_range_lines[side],
                              m_lidar_range_line_points[side],
                              lidar_x, lidar_y, line_x, line_y);
-        }
-        for (int i = 0; i < 36; ++i) {
-            lv_obj_t *point = m_lidar_points[i];
-            if (!point) continue;
-            uint16_t distance_mm = d.lidar_distance_mm[i];
-            float sector_angle = i * 10.0f + 5.0f;
-            const float angle_delta = angle_distance(sector_angle,
-                                                     visible_center);
-            if (!d.lidar_ok || !distance_mm ||
-                d.lidar_confidence[i] < lidar_min_confidence ||
-                angle_delta > detect_half_width) {
-                lv_obj_add_flag(point, LV_OBJ_FLAG_HIDDEN);
-                continue;
-            }
-            /* The rings use an absolute distance scale.
-               Measurements beyond the configured maximum remain visible but
-               are pinned to that maximum-distance position. */
-            const int plotted_distance_mm = distance_mm > lidar_max_distance_mm
-                ? lidar_max_distance_mm : distance_mm;
-            int radius = plotted_distance_mm * kLidarFiveMeterRadius / 5000;
-            if (radius < 30) radius = 30;
-            float angle = (sector_angle + 180.0f) * kDegToRad;
-            int px = lidar_x + (int)lroundf(sinf(angle) * radius) - 3;
-            int py = lidar_y - (int)lroundf(cosf(angle) * radius) - 3;
-            lv_obj_set_pos(point, px, py);
-            uint32_t color = distance_mm <= stop_mm ? kMainRed :
-                             distance_mm <= warning_mm ? kMainAmber : kMainBlue;
-            lv_obj_set_style_bg_color(point, lv_color_hex(color), 0);
-            lv_obj_clear_flag(point, LV_OBJ_FLAG_HIDDEN);
         }
         lv_obj_t *nearest_ray = m_lidar_rays[0];
         const bool nearest_in_sector =
@@ -2537,51 +3059,31 @@ void SweeperUI::update(const robot_t &d)
             if (locked != m_lidar_person_value_valid ||
                 (locked && (distance_cm != m_lidar_person_distance_cm ||
                             angle_deg != m_lidar_person_angle_deg))) {
-                char distance_text[8];
-                char angle_text[8];
-                snprintf(distance_text, sizeof(distance_text),
-                         locked ? "%3u" : "---", distance_cm);
-                snprintf(angle_text, sizeof(angle_text),
-                         locked ? "%+4d" : "----", (int)angle_deg);
-                clearCanvasRect(m_lidar_person_info, 64, 0, 24, 20);
-                clearCanvasRect(m_lidar_person_info, 128, 0, 32, 20);
-                const lv_color_t white = lv_color_hex(kMainText);
-                const lv_color_t clear = lv_color_hex(0x000000);
-                ycb_hangul_draw(m_lidar_person_info, 64, 1, white, clear,
-                                distance_text, 1, true);
-                ycb_hangul_draw(m_lidar_person_info, 128, 1, white, clear,
-                                angle_text, 1, true);
-                lv_obj_invalidate(m_lidar_person_info);
+                lv_label_set_text_fmt(m_lidar_person_values[0][0],
+                                      locked ? "%3u" : "---", distance_cm);
+                lv_label_set_text_fmt(m_lidar_person_values[0][1],
+                                      locked ? "%+d\xc2\xb0" : "----\xc2\xb0",
+                                      (int)angle_deg);
                 m_lidar_person_value_valid = locked;
                 m_lidar_person_distance_cm = distance_cm;
                 m_lidar_person_angle_deg = angle_deg;
             }
 
-            const bool uwb_valid = d.uwb_pose_valid &&
+            const bool uwb_valid = show_tag &&
                                    (d.mask & 3) == 3 &&
                                    d.remote_age_ms <= 300;
             const uint16_t uwb_distance_cm = uwb_valid ?
                 (uint16_t)lroundf(d.uwb_distance_cm) : 0;
             const int16_t uwb_angle_deg = uwb_valid ?
-                (int16_t)lroundf(show_tag ? tag_display_angle_deg : d.uwb_angle_deg) : 0;
+                (int16_t)lroundf(tag_display_angle_deg) : 0;
             if (uwb_valid != m_uwb_value_valid ||
                 (uwb_valid && (uwb_distance_cm != m_uwb_distance_cm ||
                                uwb_angle_deg != m_uwb_angle_deg))) {
-                char distance_text[8];
-                char angle_text[8];
-                snprintf(distance_text, sizeof(distance_text),
-                         uwb_valid ? "%3u" : "---", uwb_distance_cm);
-                snprintf(angle_text, sizeof(angle_text),
-                         uwb_valid ? "%+4d" : "----", (int)uwb_angle_deg);
-                clearCanvasRect(m_lidar_person_info, 64, 20, 24, 20);
-                clearCanvasRect(m_lidar_person_info, 128, 20, 32, 20);
-                const lv_color_t white = lv_color_hex(kMainText);
-                const lv_color_t clear = lv_color_hex(0x000000);
-                ycb_hangul_draw(m_lidar_person_info, 64, 21, white, clear,
-                                distance_text, 1, true);
-                ycb_hangul_draw(m_lidar_person_info, 128, 21, white, clear,
-                                angle_text, 1, true);
-                lv_obj_invalidate(m_lidar_person_info);
+                lv_label_set_text_fmt(m_lidar_person_values[1][0],
+                                      uwb_valid ? "%3u" : "---", uwb_distance_cm);
+                lv_label_set_text_fmt(m_lidar_person_values[1][1],
+                                      uwb_valid ? "%+d\xc2\xb0" : "----\xc2\xb0",
+                                      (int)uwb_angle_deg);
                 m_uwb_value_valid = uwb_valid;
                 m_uwb_distance_cm = uwb_distance_cm;
                 m_uwb_angle_deg = uwb_angle_deg;
@@ -2596,22 +3098,11 @@ void SweeperUI::update(const robot_t &d)
                 (bridge_valid &&
                  (bridge_distance_cm != m_lidar_bridge_distance_cm ||
                   bridge_angle_deg != m_lidar_bridge_angle_deg))) {
-                char distance_text[8];
-                char angle_text[8];
-                snprintf(distance_text, sizeof(distance_text),
-                         bridge_valid ? "%3u" : "---", bridge_distance_cm);
-                snprintf(angle_text, sizeof(angle_text),
-                         bridge_valid ? "%+4d" : "----",
-                         (int)bridge_angle_deg);
-                clearCanvasRect(m_lidar_person_info, 64, 40, 24, 20);
-                clearCanvasRect(m_lidar_person_info, 128, 40, 32, 20);
-                const lv_color_t yellow = lv_color_hex(kMainAmber);
-                const lv_color_t clear = lv_color_hex(0x000000);
-                ycb_hangul_draw(m_lidar_person_info, 64, 41, yellow, clear,
-                                distance_text, 1, true);
-                ycb_hangul_draw(m_lidar_person_info, 128, 41, yellow, clear,
-                                angle_text, 1, true);
-                lv_obj_invalidate(m_lidar_person_info);
+                lv_label_set_text_fmt(m_lidar_person_values[2][0],
+                                      bridge_valid ? "%3u" : "---", bridge_distance_cm);
+                lv_label_set_text_fmt(m_lidar_person_values[2][1],
+                                      bridge_valid ? "%+d\xc2\xb0" : "----\xc2\xb0",
+                                      (int)bridge_angle_deg);
                 m_lidar_bridge_value_valid = bridge_valid;
                 m_lidar_bridge_distance_cm = bridge_distance_cm;
                 m_lidar_bridge_angle_deg = bridge_angle_deg;
@@ -2674,22 +3165,6 @@ void SweeperUI::update(const robot_t &d)
         lv_label_set_text(m_drive_status, drive_angle_text);
     }
 
-    if (m_vehicle) {
-        m_vehicle_angle_tenths = 0; // Vehicle-relative radar, mounting rotation is applied when drawing.
-        lv_obj_invalidate(m_vehicle);
-        lv_obj_move_foreground(m_vehicle);
-
-        /* LiDAR measurements stay above the vehicle artwork. */
-        if (m_lidar_rays[0]) lv_obj_move_foreground(m_lidar_rays[0]);
-        for (lv_obj_t *point : m_lidar_points) {
-            if (point && !lv_obj_has_flag(point, LV_OBJ_FLAG_HIDDEN))
-                lv_obj_move_foreground(point);
-        }
-        /* Keep the direction line behind the plot. */
-        if (m_dir_line) lv_obj_move_to_index(m_dir_line, 1);
-        if (m_dir_target) lv_obj_move_foreground(m_dir_target);
-    }
-
     /* Keep dark text legible in both follow states. */
     const int8_t follow_visual = d.follow_enabled ? 1 : 0;
     if (m_icon_follow && (brake_visual_changed || m_follow_visual != follow_visual)) {
@@ -2703,56 +3178,54 @@ void SweeperUI::update(const robot_t &d)
                                            kFollowStoppedBackground), LV_PART_MAIN);
         lv_obj_set_style_border_color(m_btn_follow,
             lv_color_hex(d.follow_enabled ? kMainGreen : kMainRed), LV_PART_MAIN);
-        draw_button_korean(m_lbl_follow,
+        draw_follow_title(m_icon_follow, m_lbl_follow,
             d.follow_enabled ? "추종중" : "추종대기");
         if (m_icon_follow)
             lv_label_set_text(m_icon_follow,
                 d.follow_enabled ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY);
         m_follow_visual = follow_visual;
     }
-    if (m_lift_visual != d.lift_bits) {
-        for (unsigned i = 0; i < 2; ++i) {
-            if (!m_lift_buttons[i]) continue;
-            if (d.lift_bits == LiftControl::encode(1u << i))
-                lv_obj_add_state(m_lift_buttons[i], LV_STATE_PRESSED);
-            else
-                lv_obj_remove_state(m_lift_buttons[i], LV_STATE_PRESSED);
-        }
-        m_lift_visual = d.lift_bits;
-    }
+    updateLiftVisual(d.lift_bits);
+    // With the brake applied both gauges read +0 regardless of reported rpm.
+    const bool rpm_braked = brake_state == 1;
+    const int16_t shown_m1 = rpm_braked ? 0 : d.can_motor1_rpm;
+    const int16_t shown_m2 = rpm_braked ? 0 : d.can_motor2_rpm;
     const bool rpm_changed = !m_rpm_visual_initialized ||
                              m_rpm_visual_valid != d.can_rx_ok ||
                              (d.can_rx_ok &&
-                              (m_rpm_visual_m1 != d.can_motor1_rpm ||
-                               m_rpm_visual_m2 != d.can_motor2_rpm));
-    if (m_drive_m1_rpm && rpm_changed) {
-        if (d.can_rx_ok) {
-            lv_label_set_text_fmt(m_drive_m1_rpm,
-                                  "RPM %+d | %+d",
-                                  d.can_motor1_rpm, d.can_motor2_rpm);
-        } else {
-            lv_label_set_text(m_drive_m1_rpm,
-                              "RPM --- | ---");
+                              (m_rpm_visual_m1 != shown_m1 ||
+                               m_rpm_visual_m2 != shown_m2));
+    if (rpm_changed && m_rpm_gauge[0] && m_rpm_gauge[1]) {
+        const int16_t rpm[2] = {shown_m1, shown_m2};
+        for (int i = 0; i < 2; ++i) {
+            const int magnitude = d.can_rx_ok
+                ? std::min(5000, std::abs((int)rpm[i])) : 0;
+            lv_scale_set_line_needle_value(m_rpm_gauge[i], m_rpm_needle[i],
+                                           116 / 2 - 8, magnitude);
+            // +rpm red, -rpm blue (needle and pivot hub).
+            const lv_color_t needle_color = lv_color_hex(
+                d.can_rx_ok && rpm[i] < 0 ? kMainBlue : kMainRed);
+            lv_obj_set_style_line_color(m_rpm_needle[i], needle_color, 0);
+            if (m_rpm_hub[i]) lv_obj_set_style_bg_color(m_rpm_hub[i], needle_color, 0);
+            if (d.can_rx_ok)
+                lv_label_set_text_fmt(m_rpm_value[i], "%c %+d",
+                                      i == 0 ? 'L' : 'R', (int)rpm[i]);
+            else
+                lv_label_set_text(m_rpm_value[i], i == 0 ? "L ---" : "R ---");
         }
         m_rpm_visual_initialized = true;
         m_rpm_visual_valid = d.can_rx_ok;
-        m_rpm_visual_m1 = d.can_motor1_rpm;
-        m_rpm_visual_m2 = d.can_motor2_rpm;
+        m_rpm_visual_m1 = shown_m1;
+        m_rpm_visual_m2 = shown_m2;
     }
 
     if (m_estop_popup) {
         const bool show_estop = d.gpio_emergency || d.can_emergency ||
-                                d.state == S_ESTOP;
+                                d.pca_emergency || d.state == S_ESTOP;
         if (show_estop) {
-            const int8_t source_code = d.gpio_emergency && d.can_emergency ? 3 :
-                                       d.gpio_emergency ? 1 :
-                                       d.can_emergency ? 2 : 0;
-            if (m_estop_source && m_estop_visual_source != source_code) {
-                const char *source = source_code == 3 ? "GPIO2 + CAN" :
-                                     source_code == 1 ? "GPIO2 LOW" :
-                                     source_code == 2 ? "CAN RX" : "HMI";
-                lv_label_set_text_fmt(m_estop_source, "E-STOP     %s", source);
-                m_estop_visual_source = source_code;
+            if (m_estop_source && m_estop_visual_source != 0) {
+                lv_label_set_text(m_estop_source, "Emergency-STOP");
+                m_estop_visual_source = 0;
             }
             if (!m_estop_visual_visible) {
                 lv_obj_clear_flag(m_estop_popup, LV_OBJ_FLAG_HIDDEN);
@@ -2779,3 +3252,92 @@ void SweeperUI::update(const robot_t &d)
         lv_obj_set_style_text_color(m_log, lv_color_hex(0x58A6FF), LV_PART_MAIN);
     }
 }
+
+void SweeperUI::updateDirectionInputs(uint8_t direction_keys)
+{
+    if (OtaUpdate::settingsVisible()) return;
+    const unsigned keys = direction_keys & 0x0Fu;
+    if (keys == s_input_direction_keys) return;
+    s_input_direction_keys = keys;
+    update_direction_button_colors();
+}
+
+void SweeperUI::updateAnalogueInputs(float speed_limit, float throttle)
+{
+    const int8_t limit_visual = static_cast<int8_t>(lroundf(
+        std::clamp(speed_limit, 0.0f, 1.0f) * 100.0f));
+    const int8_t throttle_visual = static_cast<int8_t>(lroundf(
+        std::clamp(throttle, 0.0f, 1.0f) * 100.0f));
+    if (m_limit_visual != limit_visual) {
+        if (m_limit_gauge && m_limit_needle)
+            lv_scale_set_line_needle_value(m_limit_gauge, m_limit_needle, -12, limit_visual);
+        if (m_limit_digits)
+            ycb_7seg_draw(m_limit_digits, limit_visual, 0, 0, 2,
+                          lv_color_hex(kMainText), lv_color_hex(kMainBackground), 3, 0);
+        m_limit_visual = limit_visual;
+    }
+    if (m_throttle_digits && m_throttle_visual != throttle_visual) {
+        ycb_7seg_draw(m_throttle_digits, throttle_visual, 0, 0, 2,
+                      lv_color_hex(kMainGreen), lv_color_hex(kMainBackground), 3, 0);
+        m_throttle_visual = throttle_visual;
+    }
+}
+
+void SweeperUI::updatePriorityInputs(uint8_t direction_keys, float speed_limit, float throttle)
+{
+    updateDirectionInputs(direction_keys);
+    updateAnalogueInputs(speed_limit, throttle);
+}
+
+void SweeperUI::setLatestRobotSnapshot(const robot_t &snapshot)
+{
+    m_latest_robot = snapshot;
+    m_latest_robot_valid = true;
+}
+
+void SweeperUI::updateLidarChunk()
+{
+    if (!m_latest_robot_valid || OtaUpdate::settingsVisible())
+        return;
+    const robot_t &d = m_latest_robot;
+    constexpr int lidar_x = kLidarOriginX;
+    constexpr int lidar_y = kLidarOriginY;
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const int threshold_a = static_cast<int>(lroundf(settingValue(10) * 10.0f));
+    const int threshold_b = static_cast<int>(lroundf(settingValue(11) * 10.0f));
+    const int stop_mm = std::min(threshold_a, threshold_b);
+    const int warning_mm = std::max(threshold_a, threshold_b);
+    const int confidence = static_cast<int>(lroundf(settingValue(18)));
+    const float center = m_vehicle_angle_tenths / 10.0f + settingValue(12);
+    const float half_width = settingValue(13) * 0.5f;
+    const int max_distance = static_cast<int>(lroundf(settingValue(20) * 10.0f));
+    auto angle_distance = [](float a, float b) {
+        return fabsf(fmodf(a - b + 540.0f, 360.0f) - 180.0f);
+    };
+
+    constexpr uint8_t kPointsPerTick = 9;
+    for (uint8_t n = 0; n < kPointsPerTick; ++n) {
+        const int i = (m_lidar_chunk_cursor + n) % 36;
+        lv_obj_t *point = m_lidar_points[i];
+        if (!point) continue;
+        const uint16_t distance_mm = d.lidar_distance_mm[i];
+        const float sector_angle = i * 10.0f + 5.0f;
+        if (!d.lidar_ok || !distance_mm || d.lidar_confidence[i] < confidence ||
+            angle_distance(sector_angle, center) > half_width) {
+            lv_obj_add_flag(point, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const int plotted_distance = std::min<int>(distance_mm, max_distance);
+        const int radius = std::max(30, plotted_distance * kLidarFiveMeterRadius / 5000);
+        const float angle = (sector_angle + 180.0f) * kDegToRad;
+        lv_obj_set_pos(point,
+            lidar_x + static_cast<int>(lroundf(sinf(angle) * radius)) - 3,
+            lidar_y - static_cast<int>(lroundf(cosf(angle) * radius)) - 3);
+        const uint32_t color = distance_mm <= stop_mm ? kMainRed :
+                               distance_mm <= warning_mm ? kMainAmber : kMainBlue;
+        lv_obj_set_style_bg_color(point, lv_color_hex(color), 0);
+        lv_obj_clear_flag(point, LV_OBJ_FLAG_HIDDEN);
+    }
+    m_lidar_chunk_cursor = (m_lidar_chunk_cursor + kPointsPerTick) % 36;
+}
+

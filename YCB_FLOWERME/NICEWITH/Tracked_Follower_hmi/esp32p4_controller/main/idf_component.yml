@@ -1,5 +1,15 @@
 dependencies:
+  espressif/pedestrian_detect: "0.3.4"
+  espressif/human_face_detect: "0.5.3"
+  # Keep the HMI on its previous renderer version.
+  lvgl/lvgl: "9.5.0"
   espressif/esp_wifi_remote:
     version: "*"
   espressif/esp_hosted:
     version: "2.11.7"
+  # Pinned to the versions proven working with the OV5647/OV02C10 sensor
+  # family on this board family (DY-EP4 project): esp_video 2.x dropped
+  # support some of these sensors, so stay on the 1.x line that is known
+  # good here.
+  espressif/esp_video: "1.1.0"
+  espressif/esp_cam_sensor: "1.2.1"

@@ -47,12 +47,15 @@ inline void uwb_rxenable(int mode)
 }
 
 // Call right after a frame was received, before the receiver is re-armed.
-inline bool uwb_sts_good()
+inline bool uwb_sts_good(int16_t *quality_out = nullptr)
 {
 #if UWB_USE_STS
     int16_t quality = 0;
-    return dwt_readstsquality(&quality) >= 0;
+    const bool good = dwt_readstsquality(&quality) >= 0;
+    if (quality_out) *quality_out = quality;
+    return good;
 #else
+    if (quality_out) *quality_out = 0;
     return true;
 #endif
 }

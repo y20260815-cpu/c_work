@@ -2,7 +2,8 @@
 # Name,   Type, SubType, Offset,  Size,
 nvs,      data, nvs,     0x9000,  0x4000,
 phy_init, data, phy,     ,        0x1000,
-factory,  app,  factory, ,        0x3F0000,
+# Flash the application to ota_0. Keep the existing OTA offsets so both
+# slots can hold the firmware with the pedestrian model embedded.
 otadata,  data, ota,     0x400000, 0x2000,
 ota_0,    app,  ota_0,   0x410000, 0x5F0000,
 ota_1,    app,  ota_1,   0xA00000, 0x600000,

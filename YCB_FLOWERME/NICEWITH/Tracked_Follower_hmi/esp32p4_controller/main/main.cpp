@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <algorithm>
+#include <cstring>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -41,11 +42,15 @@ extern "C" {
 }
 
 #include "bsp/esp-bsp.h"
+#include "Buzzer.hpp"
 
 #include "ui/sweeper_ui.h"      /* robot_t, robot_state_t, SweeperUI  */
 #include "ota_update.h"
 #include "can/sweeper_can.h"    /* SweeperCan                          */
+#include "can/drive_timing.h"
+#include "can/jerk_limited_ramp.h"
 #include "manual_input.h"
+#include "InputManager.hpp"
 #include "remote_drive.h"
 #include "follow_startup.h"
 #include "follow_filter.h"
@@ -60,6 +65,9 @@ extern "C" {
 #include "follow_direction.h"
 #include "uart/sweeper_uart.h"  /* SweeperUart, SweeperUart::Frame     */
 #include "lidar/lidar.h"
+#include "camera/camera_vision.h"
+#include "pedestrian_detect.hpp"
+#include "human_face_detect.hpp"
 #include "espnow/sweeper_espnow.h"
 
 static const char *TAG = "sweeper";
@@ -87,14 +95,11 @@ static const char *reset_reason_text(esp_reset_reason_t reason)
 /* ════════════════════════════════════════════════════════════
  *  핀 / 포트 상수
  * ════════════════════════════════════════════════════════════ */
-#define UART_RX_GPIO    45          /* FPC3 pin-3 : A0 TX → P4 RX  */
-#define UART_TX_GPIO    46          /* FPC3 pin-4 : A0 RX ← P4 TX  */
+#define UART_RX_GPIO    45          /* Legacy UART input only; GPIO46 is PCA9555 SCL. */
 #define CAN_TX_GPIO     32          /* Actual board wiring -> CAN transceiver TXD */
 #define CAN_RX_GPIO     33          /* Actual board wiring <- CAN transceiver RXD */
-#define ESTOP_GPIO       2          /* Active-low emergency-stop input */
-#define VACUUM_GPIO     47          /* Cleaner relay/control, active HIGH */
-#define LIDAR_TXD_GPIO   3          /* LD06 TXD -> ESP32-P4 UART RX */
-#define LIDAR_PWM_GPIO   4          /* ESP32-P4 PWM -> LD06 PWM     */
+#define LIDAR_RX_GPIO    2          /* GPIO2_LIDAR_RXD: LD06 TXD -> P4 UART RX */
+#define LIDAR_PWM_GPIO   1          /* GPIO1_PWM: P4 PWM -> LD06 PWM */
 
 /* ════════════════════════════════════════════════════════════
  *  추종 파라미터
@@ -121,21 +126,28 @@ static const char *reset_reason_text(esp_reset_reason_t reason)
 #define MONITOR_MS      500
 #define MANUAL_SPD      300
 
+/* ════════════════════════════════════════════════════════════
+ *  ADS1115 아날로그 입력(pAN0~3) 정규화 범위: raw count → 0.00~1.00
+ * ════════════════════════════════════════════════════════════ */
+#define ADC_THROTTLE_RAW_LOW   8000   /* pAN1(AIN1): 운반차 쓰로틀 레버 raw 하한 */
+#define ADC_THROTTLE_RAW_HIGH  30000  /* pAN1(AIN1): 운반차 쓰로틀 레버 raw 상한 */
+#define ADC_DEFAULT_RAW_LOW    1000   /* pAN0/pAN2/pAN3(AIN0,2,3) raw 하한      */
+#define ADC_DEFAULT_RAW_HIGH   30000  /* pAN0/pAN2/pAN3(AIN0,2,3) raw 상한      */
+#define PCA_ESTOP_NORMAL_MASK  0x10   /* PCA9555 IN4: NC 비상정지, high=정상 / low=비상정지 */
+#define ESTOP_CLEAR_CONFIRM_US 300000LL
+
 static SweeperCan        g_can;
 static LiftControl       g_lift;
 static SweeperUart       g_uart;
 static SweeperUI         g_ui;
 static Lidar             g_lidar;
+static CameraVision      g_camera;
 static SweeperEspNow     g_espnow;
 
 static robot_t           g_bot  = { .state = S_IDLE };
 static SemaphoreHandle_t g_lock = NULL;
 static bool              g_follow_enabled = false;
 static ManualJog g_manual_jog;
-static ManualStartup g_manual_startup;
-static FollowStartup g_follow_startup;
-static bool g_follow_startup_clearance = false;
-static int64_t g_follow_geometry_rx_us = 0;
 static int64_t g_last_complete_ranges_us = 0;
 static bool g_range_sample_substituted = false;
 static bool g_raw_shadow_crossed = false;
@@ -152,9 +164,8 @@ static UwbKalman::ConstantVelocity g_range_kalman_a0;
 static UwbKalman::ConstantVelocity g_range_kalman_a1;
 static UwbKalman::Angle g_angle_kalman;
 static bool              g_usb_serial_ready = false;
-static bool              g_estop_gpio_ready = false;
-/* USB Serial/JTAG console command decoder.  The same M/D line format is
-   accepted here and on the product UART1 pins (GPIO45/46). */
+/* USB Serial/JTAG console command decoder. The same M/D line format is
+   accepted here and on the product UART1 input (GPIO45). */
 static SweeperUart::Frame poll_usb_console()
 {
     static char line[64] = {};
@@ -187,7 +198,6 @@ static int64_t g_last_geometry_pair_us = 0;
 static bool g_range_pair_error = false;
 static std::atomic_bool g_uwb_filter_reset{false};
 static std::atomic_bool g_follow_control_reset{false};
-static std::atomic_bool g_follow_translating_steer{false};
 static std::atomic<int64_t> g_lidar_target_update_us{0};
 static std::atomic_bool g_lidar_reverse_blocked{false};
 static bool g_uwb_geometry_shadow=false;
@@ -204,8 +214,151 @@ static float g_projection_residual_cm = 0;
 static float g_projection_pair_scale = 1;
 static float g_input_a2_cm = 0;
 static bool g_projected_pose_new = false;
+static bool g_projected_angle_held = false;
 static bool g_range_measurement_new = false;
 static uint32_t g_range_measurements = 0, g_range_repeats = 0;
+
+static std::atomic<int64_t> g_front_person_frame_us{0};
+static std::atomic_bool g_pair_front_confirmed{false};
+static constexpr int64_t kCameraDetectionMaxAgeUs = 500000;
+static constexpr int64_t kPairDropoutHoldUs = 300000;
+static TaskHandle_t g_camera_detection_task = nullptr;
+static std::atomic_bool g_camera_detection_busy{false};
+static uint16_t *g_detection_pixels = nullptr;
+static constexpr uint32_t kDetectionWidth = 448, kDetectionHeight = 254;
+static uint32_t g_detection_source_width = 0, g_detection_source_height = 0;
+static int64_t g_detection_frame_us = 0;
+static portMUX_TYPE g_detection_result_lock = portMUX_INITIALIZER_UNLOCKED;
+static SweeperUI::PersonBox g_detection_boxes[8];
+static size_t g_detection_count = 0;
+
+static void camera_detection_worker(void *)
+{
+    PedestrianDetect detector;
+    detector.set_score_thr(0.55f);
+    HumanFaceDetect face_detector(HumanFaceDetect::MSRMNP_S8_V1);
+    face_detector.set_score_thr(0.45f, 1);
+    int64_t last_report_us = 0;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const int64_t inference_start_us = esp_timer_get_time();
+        dl::image::img_t image = {
+            .data = g_detection_pixels,
+            .width = kDetectionWidth,
+            .height = kDetectionHeight,
+            .pix_type = dl::image::DL_IMAGE_PIX_TYPE_RGB565LE,
+        };
+        SweeperUI::PersonBox boxes[8];
+        size_t count = 0;
+        auto collect_boxes = [&](const auto &detections) {
+            for (const auto &detection : detections) {
+                if (count == sizeof(boxes) / sizeof(boxes[0])) break;
+                const int width = g_detection_source_width;
+                const int height = g_detection_source_height;
+                boxes[count++] = {
+                    detection.box[0] * width / int(kDetectionWidth),
+                    detection.box[1] * height / int(kDetectionHeight),
+                    detection.box[2] * width / int(kDetectionWidth),
+                    detection.box[3] * height / int(kDetectionHeight),
+                };
+            }
+        };
+        if (SweeperUI::cameraEnabled()) {
+            collect_boxes(detector.run(image));
+            if (count == 0 && SweeperUI::cameraEnabled())
+                collect_boxes(face_detector.run(image));
+        }
+        if (!SweeperUI::cameraEnabled()) count = 0;
+        portENTER_CRITICAL(&g_detection_result_lock);
+        std::copy_n(boxes, count, g_detection_boxes);
+        g_detection_count = count;
+        g_front_person_frame_us.store(count > 0 ? g_detection_frame_us : 0);
+        portEXIT_CRITICAL(&g_detection_result_lock);
+        const int64_t finished_us = esp_timer_get_time();
+        if (!last_report_us || finished_us - last_report_us >= 5000000) {
+            ESP_LOGI("CAMERA", "Detection: %u candidates, %lld ms",
+                     static_cast<unsigned>(count),
+                     static_cast<long long>((finished_us - inference_start_us) / 1000));
+            last_report_us = finished_us;
+        }
+        g_camera_detection_busy.store(false);
+    }
+}
+
+static void camera_frame_handler(const uint16_t *rgb565, uint32_t width,
+                                 uint32_t height, void *)
+{
+    if (!SweeperUI::cameraEnabled()) {
+        g_front_person_frame_us.store(0);
+        return;
+    }
+    static int64_t next_preview_us = 0;
+    static int64_t next_detection_us = 0;
+    static int64_t preview_report_us = 0;
+    static unsigned preview_frames = 0;
+    const int64_t now = esp_timer_get_time();
+    if (now >= next_detection_us && g_camera_detection_task &&
+        !g_camera_detection_busy.exchange(true)) {
+        next_detection_us = now + 125000;
+        uint32_t source_x[kDetectionWidth];
+        for (uint32_t x = 0; x < kDetectionWidth; ++x) {
+            source_x[x] = x * width / kDetectionWidth;
+        }
+        for (uint32_t y = 0; y < kDetectionHeight; ++y) {
+            const auto *row = rgb565 + (y * height / kDetectionHeight) * width;
+            for (uint32_t x = 0; x < kDetectionWidth; ++x) {
+                g_detection_pixels[y * kDetectionWidth + x] = row[source_x[x]];
+            }
+        }
+        g_detection_source_width = width;
+        g_detection_source_height = height;
+        g_detection_frame_us = now;
+        xTaskNotifyGive(g_camera_detection_task);
+    }
+
+    if (now < next_preview_us) return;
+    constexpr int64_t preview_period_us = 1000000 / 24;
+    if (now - next_preview_us >= preview_period_us) next_preview_us = now;
+    next_preview_us += preview_period_us;
+    SweeperUI::PersonBox boxes[8];
+    size_t count = 0;
+    portENTER_CRITICAL(&g_detection_result_lock);
+    const int64_t frame_us = g_front_person_frame_us.load();
+    if (frame_us > 0 && now - frame_us <= kCameraDetectionMaxAgeUs) {
+        count = g_detection_count;
+        std::copy_n(g_detection_boxes, count, boxes);
+    }
+    portEXIT_CRITICAL(&g_detection_result_lock);
+    static int64_t last_camera_perf_log_us = 0;
+    const int64_t prepare_start_us = esp_timer_get_time();
+    if (!g_ui.prepareCameraFrame(rgb565, width, height, boxes, count)) return;
+    const int64_t prepare_duration_us = esp_timer_get_time() - prepare_start_us;
+    const int64_t lock_start_us = esp_timer_get_time();
+    if (!bsp_display_lock(5)) return;
+    const int64_t lock_wait_us = esp_timer_get_time() - lock_start_us;
+    g_ui.commitCameraFrame();
+    if (!preview_report_us) {
+        preview_report_us = now;
+    } else {
+        ++preview_frames;
+        if (now - preview_report_us >= 1000000) {
+            const unsigned fps = (preview_frames * 1000000LL +
+                                  (now - preview_report_us) / 2) / (now - preview_report_us);
+            g_ui.updateCameraFps(fps);
+            preview_report_us = now;
+            preview_frames = 0;
+        }
+    }
+    bsp_display_unlock();
+    const int64_t camera_done_us = esp_timer_get_time();
+    if ((prepare_duration_us >= 12000 || lock_wait_us >= 3000) &&
+        camera_done_us - last_camera_perf_log_us >= 1000000) {
+        ESP_LOGW("UI_PERF", "camera preview prep=%lld ms display-lock-wait=%lld ms",
+                 static_cast<long long>(prepare_duration_us / 1000),
+                 static_cast<long long>(lock_wait_us / 1000));
+        last_camera_perf_log_us = camera_done_us;
+    }
+}
 
 static uint8_t process_projected_ranges(const TagRemoteProtocol::Sample &sample,
                                        int64_t received_us,
@@ -222,7 +375,7 @@ static uint8_t process_projected_ranges(const TagRemoteProtocol::Sample &sample,
         g_range_kalman_a0.reset(); g_range_kalman_a1.reset();
         g_angle_kalman.reset();
         g_pair_command_ceiling = 0;
-        g_last_complete_ranges_us = g_last_valid_ranges_us = g_follow_geometry_rx_us = 0;
+        g_last_complete_ranges_us = g_last_valid_ranges_us = 0;
         g_last_geometry_pair = {0,0,false,false};
         g_last_geometry_pair_us = 0;
         g_raw_shadow_crossed = g_raw_balance_valid = g_uwb_geometry_shadow = false;
@@ -240,9 +393,11 @@ static uint8_t process_projected_ranges(const TagRemoteProtocol::Sample &sample,
     g_projection_pair_scale = result.extracted.pair_scale;
     g_projected_pose = result.pose;
     g_projected_pose_new = result.pose_updated;
+    g_projected_angle_held = result.angle_held;
     g_projected_pose_us = result.pose.valid ? result.sampled_us : 0;
     g_last_complete_ranges_us = g_projected_pose_us;
-    if (result.pose.valid) g_last_valid_ranges_us = result.sampled_us;
+    if (result.pose.valid && !result.angle_held)
+        g_last_valid_ranges_us = result.sampled_us;
     if (g_projection_status != previous_projection_status) {
         ESP_LOGI("UWB_POSE", "state=%s raw_mask=0x%02X complete_age_ms=%lld",
                  UwbGeometry::projectionStatusText(g_projection_status), result.raw_mask,
@@ -277,7 +432,6 @@ static uint8_t filter_uwb_ranges(int16_t raw_l, int16_t raw_r, uint8_t mask,
         g_raw_shadow_crossed=false;g_raw_balance_valid=false;
         g_previous_raw_left=g_previous_raw_right=0.0f;
         g_previous_raw_balance_delta=0.0f;
-        g_follow_geometry_rx_us = 0;
         g_display_range_l = g_display_range_r = 0;
         g_last_geometry_pair={0,0,false,false};g_last_geometry_pair_us=0;
     }
@@ -378,6 +532,14 @@ static void write_serial_response(bool via_usb, const char *line)
     }
 }
 
+/* Clamped linear map from an ADS1115 raw count to a 0.00~1.00 fraction. */
+static float adc_normalize(int raw, int low, int high)
+{
+    if (high <= low) return 0.0f;
+    const float value = float(raw - low) / float(high - low);
+    return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+}
+
 static void send_follow_config(bool via_usb)
 {
     char line[96];
@@ -421,6 +583,8 @@ static void store_control_state(const robot_t &src)
         g_bot.tag_distance_cm[i] = src.tag_distance_cm[i];
     g_bot.tag_anchor_mask = src.tag_anchor_mask;
     g_bot.tag_packet_version = src.tag_packet_version;
+    g_bot.uwb_two_anchor_mode = src.uwb_two_anchor_mode;
+    g_bot.uwb_pair_sample_us = src.uwb_pair_sample_us;
     g_bot.target_distance_cm = src.target_distance_cm;
     g_bot.target_angle_deg = src.target_angle_deg;
     g_bot.target_distance_error_cm = src.target_distance_error_cm;
@@ -430,6 +594,7 @@ static void store_control_state(const robot_t &src)
     g_bot.uwb_angle_deg = src.uwb_angle_deg;
     g_bot.uwb_pose_valid = src.uwb_pose_valid;
     g_bot.uwb_pose_estimated = src.uwb_pose_estimated;
+    g_bot.uwb_angle_held = src.uwb_angle_held;
     g_bot.target_ranges_held = src.target_ranges_held;
     g_bot.target_geometry_shadow = src.target_geometry_shadow;
     g_bot.target_range_pair_error = src.target_range_pair_error;
@@ -456,6 +621,11 @@ static void store_control_state(const robot_t &src)
         g_bot.follow_enabled = false;
         g_bot.state = S_IDLE;
     }
+    if (g_bot.estop_hold) {
+        g_bot.sL = g_bot.sR = 0;
+        g_bot.follow_enabled = false;
+        g_bot.state = S_ESTOP;
+    }
     xSemaphoreGive(g_lock);
 }
 
@@ -481,12 +651,43 @@ static void lvgl_tick_cb(lv_timer_t *t)
 {
     (void)t;
     static bool first_tick = true;
+    static int64_t last_slow_update_log_us = 0;
+    static int64_t previous_tick_us = 0;
     if (first_tick) ESP_LOGI("LCD_DIAG", "UI timer entered");
+    const int64_t tick_now_us = esp_timer_get_time();
+    if (previous_tick_us && tick_now_us - previous_tick_us > 75000 &&
+        tick_now_us - last_slow_update_log_us >= 1000000) {
+        ESP_LOGW("UI_PERF", "dashboard timer gap was %lld ms",
+                 static_cast<long long>((tick_now_us - previous_tick_us) / 1000));
+        last_slow_update_log_us = tick_now_us;
+    }
+    previous_tick_us = tick_now_us;
     robot_t snap;
     if (xSemaphoreTake(g_lock, 0) == pdTRUE) {
         snap = g_bot;
         xSemaphoreGive(g_lock);
+        const InputManager::Snapshot input_state = InputManager::instance().read();
+        const float throttle = input_state.adc.valid ? adc_normalize(input_state.adc.raw[1],
+            ADC_THROTTLE_RAW_LOW, ADC_THROTTLE_RAW_HIGH) : 0.0f;
+        const float speed_limit = input_state.adc.valid ? adc_normalize(input_state.adc.raw[2],
+            ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH) : 0.0f;
+        g_ui.updatePriorityInputs(input_state.direction_keys, speed_limit, throttle);
+        snap.pca_input_bits = input_state.direction_keys;
+        snap.pca_emergency = !input_state.pca.valid ||
+                             (input_state.pca.inputs & PCA_ESTOP_NORMAL_MASK) == 0;
+        snap.adc_norm1 = throttle;
+        snap.adc_norm2 = speed_limit;
+        // Keep CAN brake and FNR feedback updating during held touch input.
+        const int64_t update_start_us = esp_timer_get_time();
         g_ui.update(snap);
+        const int64_t update_duration_us = esp_timer_get_time() - update_start_us;
+        const int64_t update_now_us = esp_timer_get_time();
+        if (update_duration_us >= 20000 &&
+            update_now_us - last_slow_update_log_us >= 1000000) {
+            ESP_LOGW("UI_PERF", "dashboard update took %lld ms",
+                     (long long)(update_duration_us / 1000));
+            last_slow_update_log_us = update_now_us;
+        }
         if (first_tick) {
             ESP_LOGI("LCD_DIAG", "UI update completed");
             first_tick = false;
@@ -494,9 +695,33 @@ static void lvgl_tick_cb(lv_timer_t *t)
     }
 }
 
+static void direction_ui_tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    const InputManager::Snapshot input_state = InputManager::instance().read();
+    const float throttle = input_state.adc.valid ? adc_normalize(input_state.adc.raw[1],
+        ADC_THROTTLE_RAW_LOW, ADC_THROTTLE_RAW_HIGH) : 0.0f;
+    const float speed_limit = input_state.adc.valid ? adc_normalize(input_state.adc.raw[2],
+        ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH) : 0.0f;
+    g_ui.updatePriorityInputs(input_state.direction_keys, speed_limit, throttle);
+    robot_t latest;
+    if (xSemaphoreTake(g_lock, 0) == pdTRUE) {
+        latest = g_bot;
+        xSemaphoreGive(g_lock);
+        latest.pca_input_bits = input_state.direction_keys;
+        latest.pca_emergency = !input_state.pca.valid ||
+                               (input_state.pca.inputs & PCA_ESTOP_NORMAL_MASK) == 0;
+        latest.adc_norm1 = throttle;
+        latest.adc_norm2 = speed_limit;
+        g_ui.setLatestRobotSnapshot(latest);
+    }
+    g_ui.updateLidarChunk();
+}
+
 static void display_diagnostic_cb(lv_event_t *event)
 {
     static bool render_logged = false, flush_logged = false, finish_logged = false;
+    static int64_t flush_started_us = 0, last_slow_flush_log_us = 0;
     const lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_RENDER_START && !render_logged) {
         render_logged = true;
@@ -504,9 +729,22 @@ static void display_diagnostic_cb(lv_event_t *event)
     } else if (code == LV_EVENT_FLUSH_START && !flush_logged) {
         flush_logged = true;
         ESP_LOGI("LCD_DIAG", "First display flush started");
+        flush_started_us = esp_timer_get_time();
     } else if (code == LV_EVENT_FLUSH_FINISH && !finish_logged) {
         finish_logged = true;
         ESP_LOGI("LCD_DIAG", "First display flush returned");
+        flush_started_us = 0;
+    } else if (code == LV_EVENT_FLUSH_START) {
+        flush_started_us = esp_timer_get_time();
+    } else if (code == LV_EVENT_FLUSH_FINISH && flush_started_us > 0) {
+        const int64_t now = esp_timer_get_time();
+        const int64_t flush_duration_us = now - flush_started_us;
+        if (flush_duration_us >= 20000 && now - last_slow_flush_log_us >= 1000000) {
+            ESP_LOGW("UI_PERF", "display flush took %lld ms",
+                     (long long)(flush_duration_us / 1000));
+            last_slow_flush_log_us = now;
+        }
+        flush_started_us = 0;
     }
 }
 
@@ -523,8 +761,10 @@ static void update_target_pose(robot_t *b, bool three_anchors = false)
     b->target_geometry_shadow = false;
     b->target_range_pair_error = g_range_pair_error;
     b->uwb_pose_estimated = false;
+    b->uwb_angle_held = false;
     if (three_anchors) {
         b->tag_projection_status = g_projection_status;
+        b->uwb_angle_held = g_projected_angle_held;
         b->target_pose_valid = b->uwb_pose_valid = false;
         b->target_pose_corrected = false;
         if (!g_projected_pose.valid) return;
@@ -532,7 +772,6 @@ static void update_target_pose(robot_t *b, bool three_anchors = false)
         b->uwb_pose_estimated = pose.status == UwbGeometry::ProjectionStatus::Estimated;
         if (g_projected_pose_new) {
             b->uwb_angle_deg = pose.angle_deg;
-            g_follow_geometry_rx_us = g_projected_pose_us;
         }
         b->target_distance_cm = b->uwb_distance_cm = pose.distance_cm;
         b->target_angle_deg = b->uwb_angle_deg;
@@ -554,8 +793,8 @@ static void update_target_pose(robot_t *b, bool three_anchors = false)
     b->target_pose_corrected = false;
     if ((b->mask & 3) != 3 || b->dL <= 0 || b->dR <= 0) return;
     const int64_t now = esp_timer_get_time();
-    // Legacy two-range USB simulator only: assume the front intersection.
-    // Real A0/A1/A2 telemetry returns above with its measured full-circle pose.
+    // Solve the front intersection. Real two-anchor following gates the
+    // resulting pose on an initial camera detection in select_follow_pose().
     const float baseline = SweeperUI::anchorInstallation().baseline_cm;
     const auto pair = UwbGeometry::reconcile(b->dL, b->dR, baseline, b->mask);
     if (!pair.valid || g_range_sample_substituted) return;
@@ -571,7 +810,6 @@ static void update_target_pose(robot_t *b, bool three_anchors = false)
         g_raw_shadow_crossed;
     g_raw_shadow_crossed=false;
     b->target_geometry_shadow=g_uwb_geometry_shadow;
-    g_follow_geometry_rx_us = now;
     const float center_dist = hypotf(forward, lateral);
     const float raw_target_angle_rad = atan2f(lateral, forward);
     const auto uncertainty=UwbGeometry::poseUncertainty(pair.left,pair.right,forward,lateral,
@@ -579,8 +817,12 @@ static void update_target_pose(robot_t *b, bool three_anchors = false)
     b->target_distance_cm = center_dist;
     const float angle_measurement_std_rad=std::max(2.0f,uncertainty.angle_deg)*
         UwbKalman::kPi/180.0f;
-    b->target_angle_deg = g_angle_kalman.update(raw_target_angle_rad,now,
+    const float filtered_angle_deg = g_angle_kalman.update(raw_target_angle_rad,now,
         angle_measurement_std_rad,UwbKalman::kPi)*57.2957795f;
+    // The two-anchor intersection is always in front. Limit filter
+    // overshoot at the sides without mirroring the lateral direction.
+    b->target_angle_deg = b->uwb_two_anchor_mode
+        ? std::clamp(filtered_angle_deg, -90.0f, 90.0f) : filtered_angle_deg;
     b->uwb_distance_cm = b->target_distance_cm;
     b->uwb_angle_deg = b->target_angle_deg;
     b->uwb_pose_valid = true;
@@ -601,18 +843,21 @@ static FollowSource selected_follow_source()
 struct FollowUwbPose {
     float distance_cm;
     float steering_deg;
+    bool front_corrected = false;
 };
 
 static FollowUwbPose lidar_centered_uwb_pose(const robot_t &b)
 {
+    if (b.uwb_two_anchor_mode) return {b.uwb_distance_cm, -b.uwb_angle_deg};
     if (b.tag_packet_version == 0) return {b.uwb_distance_cm, b.uwb_angle_deg};
     const auto installation = SweeperUI::anchorInstallation();
     const auto a2 = UwbGeometry::frontAnchor(installation);
     const auto offset = UwbGeometry::lidarTagOffset(installation, a2,
         b.uwb_distance_cm, b.uwb_angle_deg, !b.uwb_pose_estimated);
+    const float forward_cm = std::fabs(offset.forward_cm);
     // The motor controller uses right-positive steering; the HMI uses left-positive.
     return {std::hypot(offset.left_cm, offset.forward_cm),
-            std::atan2(-offset.left_cm, offset.forward_cm) * 57.2957795f};
+            std::atan2(-offset.left_cm, forward_cm) * 57.2957795f, offset.forward_cm < 0.0f};
 }
 
 /* Select exactly one pose source before the common motor controller runs.
@@ -628,15 +873,39 @@ static bool select_follow_pose(robot_t *b)
     b->target_pose_valid = false;
     b->lidar_bridge_active = false;
     const bool fresh_uwb = b->uwb_pose_valid && !b->target_ranges_held &&
+        !b->uwb_angle_held &&
         !b->uwb_pose_estimated &&
         (b->mask & 3) == 3 && b->dL > 0 && b->dR > 0;
+    if (source != FollowSource::Lidar && b->tag_packet_version > 0 &&
+        b->uwb_two_anchor_mode != (SweeperUI::anchorCount() == 2)) return false;
+    if (b->uwb_two_anchor_mode && source != FollowSource::Lidar) {
+        const int64_t now = esp_timer_get_time();
+        const int64_t person_us = g_front_person_frame_us.load();
+        const bool front_confirmed = !SweeperUI::cameraEnabled() || g_pair_front_confirmed.load() ||
+            (person_us > 0 && now - person_us <= kCameraDetectionMaxAgeUs);
+        const int64_t pose_age_us = now - b->uwb_pair_sample_us;
+        // A single missing A0/A1 reply may reuse the last complete pair
+        // briefly. A rejected geometry or an unconfirmed start may not.
+        const bool short_hold = b->uwb_pose_valid && (b->mask & 3) == 3 &&
+            b->target_ranges_held && !b->target_range_pair_error &&
+            g_pair_front_confirmed.load() && pose_age_us <= kPairDropoutHoldUs;
+        if (SweeperUI::anchorCount() != 2 || !(fresh_uwb || short_hold) ||
+            b->uwb_pair_sample_us <= 0 || pose_age_us > 300000 ||
+            !front_confirmed) return false;
+        b->target_distance_cm = b->uwb_distance_cm;
+        // Match the screen-down travel axis: a positive displayed TAG angle
+        // must produce L positive / R negative during pivot alignment.
+        b->target_angle_deg = -b->uwb_angle_deg;
+        b->target_pose_valid = true;
+        return true;
+    }
     if (source == FollowSource::Uwb) {
         if (!b->uwb_pose_valid) return false;
         const auto pose = lidar_centered_uwb_pose(*b);
         b->target_distance_cm = pose.distance_cm;
         b->target_angle_deg = pose.steering_deg;
         b->target_pose_valid = true;
-        b->target_pose_corrected = false;
+        b->target_pose_corrected = pose.front_corrected;
         return true;
     }
     if (source == FollowSource::Lidar) {
@@ -656,7 +925,7 @@ static bool select_follow_pose(robot_t *b)
         b->target_distance_cm = pose.distance_cm;
         b->target_angle_deg = pose.steering_deg;
         b->target_pose_valid = true;
-        b->target_pose_corrected = false;
+        b->target_pose_corrected = pose.front_corrected;
         return true;
     }
     if (!lidar_fresh || !b->lidar_target_locked ||
@@ -679,8 +948,6 @@ static bool tag_position_within_stop_wait(int64_t now_us, int stop_wait_ms)
 
 static void calc_drive(robot_t *b, bool keep_uwb_command = false)
 {
-    g_follow_startup_clearance = false;
-    g_follow_translating_steer.store(false);
     const bool estimated_follow = b->uwb_pose_estimated &&
         selected_follow_source() == FollowSource::Uwb;
     if (estimated_follow &&
@@ -739,7 +1006,11 @@ static void calc_drive(robot_t *b, bool keep_uwb_command = false)
     }
     // Screen-down is the reverse travel axis. Positive error steers the tail left.
     const float tracking_angle = FollowDirection::wrap(-target_angle_deg);
-    if (!(fabsf(tracking_angle) <= FollowDirection::kTrackingHalfWidthDeg)) {
+    const float tracking_limit_deg =
+        selected_follow_source() == FollowSource::Uwb
+            ? SweeperUI::uwbFollowHalfWidthDeg()
+            : FollowDirection::kTrackingHalfWidthDeg;
+    if (!(fabsf(tracking_angle) <= tracking_limit_deg)) {
         alignment.cancel();
         steering_active = false;
         b->sL = b->sR = 0;
@@ -776,12 +1047,6 @@ static void calc_drive(robot_t *b, bool keep_uwb_command = false)
         b->state = S_NEAR;
         return;
     }
-
-    // Do not let startup assistance defeat the near-target braking envelope.
-    const float startup_margin_cm = std::max(50.0f,
-        50.0f * max_mps * std::max(decel_time_s, 0.1f));
-    g_follow_startup_clearance = !estimated_follow &&
-        avg - stop_dist > startup_margin_cm;
 
     int base = 0, turn = 0;
 
@@ -871,7 +1136,6 @@ static void calc_drive(robot_t *b, bool keep_uwb_command = false)
                                               SweeperUI::settingValue(15));
         lS = std::min(adjusted.left, 0);
         rS = std::min(adjusted.right, 0);
-        g_follow_translating_steer.store(turn != 0);
         b->state = turn != 0
                     ? ((turn > 0) ? S_TURN_L : S_TURN_R)
                     : S_FOLLOW;
@@ -947,30 +1211,21 @@ static void apply_hmi_command(control_cmd_t cmd)
     }
     if (g_manual_jog.active()) g_jog_force_zero = true;
     g_manual_jog.cancel();
-    g_manual_startup.cancel();
 
     robot_t local;
     xSemaphoreTake(g_lock, portMAX_DELAY);
     local = g_bot;
     xSemaphoreGive(g_lock);
-    if (tap && (local.gpio_emergency || local.can_emergency || local.state == S_ESTOP))
+    // E-stop key active or STM32 still reporting its latched E-stop:
+    // accept only stop-type commands so nothing can change drive/follow state.
+    const bool hw_emergency = local.pca_emergency ||
+                              local.can_emergency || local.estop_hold;
+    if (hw_emergency && cmd != CMD_STOP && cmd != CMD_ESTOP &&
+        cmd != CMD_MANUAL_RELEASE && cmd != CMD_SETTINGS) return;
+    if (tap && (local.can_emergency || local.state == S_ESTOP))
         return;
     if (tap) g_manual_jog.begin();
-    const bool held_direction = !tap && (cmd == CMD_FORWARD || cmd == CMD_REVERSE ||
-                                         cmd == CMD_LEFT || cmd == CMD_RIGHT);
-    if (held_direction && !local.gpio_emergency && !local.can_emergency &&
-        local.state != S_ESTOP) {
-        g_manual_startup.begin();
-        const int dl = (cmd == CMD_REVERSE || cmd == CMD_LEFT) ? -1 : 1;
-        const int dr = (cmd == CMD_REVERSE || cmd == CMD_RIGHT) ? -1 : 1;
-        g_manual_startup.evidence.reset(local.can_current_deciamps,
-            local.can_motor1_rpm, local.can_motor2_rpm, dl, dr,
-            local.can_rx_ok && local.can_rx_age_ms <= 150);
-    }
-    int manual_full_rpm = (int)lroundf(SweeperUI::settingValue(2) *
-                                       MOTOR_RPM_PER_MPS);
-    if (manual_full_rpm < 1) manual_full_rpm = 1;
-    if (manual_full_rpm > 32767) manual_full_rpm = 32767;
+    int manual_full_rpm = MOTOR_MAX_RPM * SweeperUI::manualSpeedLimitPercent() / 100;
     if (tap) manual_full_rpm = std::min(manual_full_rpm,
         (cmd == CMD_LEFT || cmd == CMD_RIGHT) ? ManualJog::TurnRpm : ManualJog::Rpm);
 
@@ -982,10 +1237,11 @@ static void apply_hmi_command(control_cmd_t cmd)
         local.state = S_ESTOP;
         break;
     case CMD_FOLLOW_START:
+        g_pair_front_confirmed.store(false);
         g_follow_enabled = !g_follow_enabled;
         if(g_follow_enabled){
-            // Restart measurement filters, without imposing a front hypothesis.
-            g_uwb_filter_reset.store(true);
+            // Keep the live A0/A1 filters warm when arming two-anchor follow.
+            if (SweeperUI::anchorCount() != 2) g_uwb_filter_reset.store(true);
             g_follow_control_reset.store(true);
         }
         local.follow_enabled = g_follow_enabled;
@@ -994,16 +1250,19 @@ static void apply_hmi_command(control_cmd_t cmd)
         break;
     case CMD_STOP:
         g_remote_estop_latched = false;
+        [[fallthrough]];
+    case CMD_MANUAL_RELEASE:
         g_follow_enabled = false;
         local.follow_enabled = false;
         local.sL = local.sR = 0;
-        local.state = S_IDLE;
+        if ((cmd == CMD_STOP && !hw_emergency) || local.state != S_ESTOP)
+            local.state = S_IDLE;
         break;
     case CMD_FORWARD:
         /* Do not insert a zero command here. If the same direction is pressed
            again while release deceleration is still in progress, the 100 ms
-           output ramp continues from its current value. Direction changes
-           are handled by ramp_motor_command(), which crosses zero safely. */
+           Jerk-Limited ramp continues from its current value. Direction
+           changes decelerate through zero before accelerating in reverse. */
         g_follow_enabled = false;
         local.follow_enabled = false;
         local.sL = local.sR = (int16_t)manual_full_rpm;
@@ -1059,28 +1318,6 @@ static bool is_manual_drive_state(robot_state_t state)
            state == S_MAN_LEFT || state == S_MAN_RIGHT;
 }
 
-/* Apply one 100 ms slew-rate step to an individual motor.  A sign change
-   always decelerates to zero before accelerating in the opposite direction. */
-static int16_t ramp_motor_command(int16_t current, int16_t target,
-                                  int accel_step, int decel_step)
-{
-    accel_step = std::max(accel_step, 1);
-    decel_step = std::max(decel_step, 1);
-
-    if ((current > 0 && target < 0) || (current < 0 && target > 0)) {
-        if (current > 0) return (int16_t)std::max(0, current - decel_step);
-        return (int16_t)std::min(0, current + decel_step);
-    }
-
-    const int step = abs((int)target) > abs((int)current)
-                         ? accel_step : decel_step;
-    if (target > current)
-        return (int16_t)std::min((int)target, (int)current + step);
-    if (target < current)
-        return (int16_t)std::max((int)target, (int)current - step);
-    return current;
-}
-
 /* Controller targets are motor RPM. Convert with the common vehicle scale:
    1.0 m/s = 2500 rpm = CAN 1000 (100%). Keep whole-percent CAN steps so a
    displayed 0% always corresponds to an exact zero command. */
@@ -1096,14 +1333,16 @@ static int16_t rpm_to_can_command(int16_t rpm)
 }
 
 /* Codes are edge-triggered here. Repeated ESP-NOW packets while a key is held
-   must not repeatedly toggle FOLLOW or restart a manual command. */
-static void apply_remote_code(uint8_t code, uint8_t previous_code)
+   must not repeatedly toggle FOLLOW or restart a manual command. speed_scale
+   additionally derates the settings-based manual RPM ceiling (0.0~1.0); it
+   defaults to 1.0 so ESP-NOW/touch callers are unaffected. */
+static void apply_remote_code(uint8_t code, uint8_t previous_code, float speed_scale = 1.0f)
 {
     if (OtaUpdate::requested()) return;
     const unsigned direction = code & 15;
     if (direction) {
-        const int rpm = std::clamp((int)lroundf(SweeperUI::settingValue(2) *
-                                              MOTOR_RPM_PER_MPS), 1, MOTOR_MAX_RPM);
+        const int rpm = (int)(MOTOR_MAX_RPM * SweeperUI::manualSpeedLimitPercent() / 100.0f *
+                              std::clamp(speed_scale, 0.0f, 1.0f));
         const auto mixed = RemoteDrive::mix(direction, rpm,
             (int)lroundf(SweeperUI::settingValue(14)));
         if (!mixed.valid) { apply_hmi_command(CMD_STOP); return; }
@@ -1114,7 +1353,8 @@ static void apply_remote_code(uint8_t code, uint8_t previous_code)
         xSemaphoreTake(g_lock, portMAX_DELAY);
         local = g_bot;
         xSemaphoreGive(g_lock);
-        if (local.gpio_emergency || local.can_emergency || local.state == S_ESTOP) return;
+        if (local.can_emergency || local.state == S_ESTOP ||
+            local.pca_emergency) return;
         const robot_state_t desired = base == CMD_FORWARD ? S_MAN_FWD :
             base == CMD_REVERSE ? S_MAN_REV : base == CMD_LEFT ? S_MAN_LEFT : S_MAN_RIGHT;
         // Adding/removing steering while travelling does not restart startup assist.
@@ -1125,57 +1365,44 @@ static void apply_remote_code(uint8_t code, uint8_t previous_code)
         xSemaphoreGive(g_lock);
         return;
     }
-    if (is_remote_direction(previous_code)) apply_hmi_command(CMD_STOP);
+    if (is_remote_direction(previous_code)) apply_hmi_command(CMD_MANUAL_RELEASE);
     if ((code & REMOTE_FOLLOW) && !(previous_code & REMOTE_FOLLOW))
         apply_hmi_command(CMD_FOLLOW_START);
 }
 
-static void service_update_stop(bool enter_update_mode)
+static bool service_update_mode()
 {
+    if (!OtaUpdate::requested()) {
+        if (g_can.updatePaused()) {
+            if (!g_can.resumeAfterUpdate()) return true;
+            OtaUpdate::setCanPaused(false);
+        }
+        return false;
+    }
     g_lift.update(0, true);
-    static int64_t last_status_us = 0;
-    static int64_t stopped_since_us = 0;
-    static bool boot_attempted = false;
-    static bool can_emergency = false;
-    static int16_t motor1_rpm = 0, motor2_rpm = 0;
-    const int64_t now = esp_timer_get_time();
-    const SweeperCan::Status status = g_can.pollStatus();
-    const bool gpio_emergency = g_estop_gpio_ready &&
-        gpio_get_level((gpio_num_t)ESTOP_GPIO) == 0;
-    if (status.valid) {
-        last_status_us = now;
-        motor1_rpm = status.motor1_rpm;
-        motor2_rpm = status.motor2_rpm;
-        can_emergency = status.emergency;
+    if (!g_can.updatePaused()) {
+        xSemaphoreTake(g_lock, portMAX_DELAY);
+        const bool emergency = g_bot.can_emergency || g_bot.pca_emergency ||
+                               g_bot.estop_hold;
+        g_bot.sL = g_bot.sR = 0;
+        g_bot.can_command_left = g_bot.can_command_right = 0;
+        g_bot.lift_bits = 0;
+        g_bot.follow_enabled = false;
+        g_bot.can_rx_ok = false;
+        g_bot.can_rx_age_ms = 65535;
+        g_bot.state = emergency ? S_ESTOP : S_IDLE;
+        xSemaphoreGive(g_lock);
+        g_can.pauseForUpdate(emergency, SweeperUI::settingValue(9));
     }
-    const bool tx_ok = g_can.sendDrive(0, 0, false, gpio_emergency || can_emergency, 10, 0);
-    const bool stopped = tx_ok && last_status_us != 0 &&
-        now - last_status_us <= 150000 && motor1_rpm == 0 && motor2_rpm == 0;
-    if (!stopped) stopped_since_us = 0;
-    else if (stopped_since_us == 0) stopped_since_us = now;
-    const bool ready = stopped_since_us != 0 && now - stopped_since_us >= 500000;
-    OtaUpdate::setDriveReady(ready);
-    xSemaphoreTake(g_lock, portMAX_DELAY);
-    g_bot.sL = g_bot.sR = 0;
-    g_bot.can_command_left = g_bot.can_command_right = 0;
-    g_bot.lift_bits = 0;
-    g_bot.follow_enabled = false;
-    g_bot.state = gpio_emergency || can_emergency ? S_ESTOP : S_IDLE;
-    g_bot.can_emergency = can_emergency;
-    g_bot.can_motor1_rpm = motor1_rpm;
-    g_bot.can_motor2_rpm = motor2_rpm;
-    xSemaphoreGive(g_lock);
-    if (ready && OtaUpdate::restartDue()) esp_restart();
-    if (ready && enter_update_mode && !boot_attempted) {
-        boot_attempted = true;
-        OtaUpdate::restartIntoUpdate();
-    }
+    OtaUpdate::setCanPaused(true);
+    if (OtaUpdate::restartDue()) esp_restart();
+    return true;
 }
 
 static void update_stop_task(void *)
 {
     while (true) {
-        service_update_stop(false);
+        service_update_mode();
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
@@ -1183,8 +1410,19 @@ static void update_stop_task(void *)
 static void robot_task(void *arg)
 {
     int64_t last_monitor = 0;
+    int64_t last_i2c_report_us = 0;
+    int64_t last_gpio_report_us = 0;
+    InputManager::Snapshot input_state = InputManager::instance().read();
+    Buzzer::PortStatus i2c_status = input_state.pca;
+    uint32_t last_i2c_report_sequence = 0;
+    int64_t last_adc_report_us = 0;
+    Buzzer::AdcStatus adc_status = input_state.adc;
+    uint32_t last_adc_report_sequence = 0;
     int64_t last_rx = 0;
     uint8_t last_remote_code = REMOTE_RELEASE;
+    uint8_t last_pca_code = REMOTE_RELEASE;
+    bool last_pca_emergency = false;
+    int64_t estop_key_release_us = 0;
     uint16_t last_sequence = 0;
     bool have_sequence = false;
     bool remote_motion_active = false;
@@ -1195,9 +1433,12 @@ static void robot_task(void *arg)
     bool uart_timeout_reported = false;
     int64_t last_can_status_rx = 0;
     int64_t last_can_command_tx = esp_timer_get_time();
+    uint8_t last_lift_bits_tx = 0;
     int16_t can_output_left = 0;
     int16_t can_output_right = 0;
-    bool manual_ramp_active = false;
+    JerkLimitedRamp::Axis left_command_ramp;
+    JerkLimitedRamp::Axis right_command_ramp;
+    bool motion_ramp_active = false;
     float published_follow_config[8] = {
         -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f
     };
@@ -1208,17 +1449,24 @@ static void robot_task(void *arg)
     bool calibration_settling = false;
 
     while (1) {
-        if (OtaUpdate::requested()) {
+        if (service_update_mode()) {
             g_follow_enabled = false;
             g_manual_jog.cancel();
-            g_manual_startup.cancel();
             SweeperUI::takeCommand();
             remote_release_required = true;
             remote_motion_active = false;
-            service_update_stop(false);
+            uart_motor_active = false;
+            can_output_left = can_output_right = 0;
+            left_command_ramp.reset();
+            right_command_ramp.reset();
+            motion_ramp_active = false;
+            last_can_status_rx = 0;
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
+        input_state = InputManager::instance().read();
+        i2c_status = input_state.pca;
+        adc_status = input_state.adc;
         const int64_t calibration_now = esp_timer_get_time();
         if (SweeperUI::takeAnchorMeasurementRequest()) {
             if (g_anchor_measurement_active) {
@@ -1234,6 +1482,8 @@ static void robot_task(void *arg)
                 calibration_request.request_id = esp_random();
                 if (!calibration_request.request_id) calibration_request.request_id = 1;
                 calibration_request.type = AC_REQUEST;
+                if (SweeperUI::anchorCount() == 2)
+                    calibration_request.valid_mask = AC_PAIR_01_MASK;
                 ac_seal(&calibration_request);
                 calibration_started = calibration_now;
                 calibration_last_send = 0;
@@ -1272,8 +1522,10 @@ static void robot_task(void *arg)
                 if (result.type == AC_RESULT || result.type == AC_FAILED) {
                     g_anchor_measurement_active = false;
                     remote_release_required = true;
+                    const bool applicable = ac_requested_pair_mask(&calibration_request) == AC_PAIR_01_MASK
+                        ? ac_pair01_result_applicable(&result) : ac_result_applicable(&result);
                     SweeperUI::anchorMeasurementStatus(result,
-                        ac_result_applicable(&result) ? "측정 완료: 확인 후 적용하세요." : "측정값 검증 실패");
+                        applicable ? "측정 완료: 확인 후 적용하세요." : "측정값 검증 실패");
                     ESP_LOGI(TAG, "ANCHORCAL,%lu,%u,%u,%u,%u,mask=%u,error=%u,n=%u/%u/%u,spread=%u/%u/%u",
                         (unsigned long)result.request_id, result.type,
                         result.distance_cm[0], result.distance_cm[1], result.distance_cm[2],
@@ -1302,11 +1554,30 @@ static void robot_task(void *arg)
             ESP_LOGI("HMI_INPUT", "APPLIED cmd=%d t_ms=%lld", (int)hmi_command,
                      (long long)(esp_timer_get_time() / 1000));
 
-        const bool gpio_emergency = g_estop_gpio_ready &&
-                                    gpio_get_level((gpio_num_t)ESTOP_GPIO) == 0;
+        /* PCA9555 IN4 is normally closed (high = normal). An invalid
+           expander read also inhibits motion. The P4 sends 0x701 byte7 bit7 while E-stop is
+           active; the STM32 latches HOLD_Emergency. After key release the
+           P4 keeps E-stop (estop_hold) until a fresh 0x5B8 received at
+           least ESTOP_CLEAR_CONFIRM_US after the release reports no
+           E-stop. A missing 0x5B8 never clears it: the STM32 does not send
+           0x5B8 when it latched E-stop before its CAN link became ready
+           (e.g. power-up with the key held). */
+        const bool pca_emergency = !i2c_status.valid ||
+                                   (i2c_status.inputs & PCA_ESTOP_NORMAL_MASK) == 0;
+        const bool key_emergency = pca_emergency;
+        if (pca_emergency && !last_pca_emergency) {
+            g_manual_stop_pending = true; // send 0x701 byte7 bit7 now
+            ESP_LOGW(TAG, "E-STOP: %s", i2c_status.valid ?
+                     "PCA9555 IN4 low" : "PCA9555 input unavailable");
+        }
+        if (key_emergency) estop_key_release_us = 0;
+        else if (last_pca_emergency)
+            estop_key_release_us = esp_timer_get_time();
+        last_pca_emergency = pca_emergency;
         xSemaphoreTake(g_lock, portMAX_DELAY);
-        g_bot.gpio_emergency = gpio_emergency;
-        if (gpio_emergency) {
+        g_bot.pca_emergency = pca_emergency;
+        if (key_emergency) g_bot.estop_hold = true;
+        if (key_emergency || g_bot.estop_hold) {
             g_follow_enabled = false;
             g_bot.follow_enabled = false;
             g_bot.sL = g_bot.sR = 0;
@@ -1316,22 +1587,8 @@ static void robot_task(void *arg)
 
         const SweeperCan::Status can_status = g_can.pollStatus();
         if (can_status.valid) {
-            last_can_status_rx = esp_timer_get_time();
-            if (!gpio_emergency && !can_status.emergency &&
-                g_manual_startup.observe(last_can_status_rx, can_status.current_received_us,
-                    can_status.current_deciamps, can_status.motor1_rpm, can_status.motor2_rpm)) {
-                ESP_LOGI("STARTUP", "ESTIMATED peak_dA=%d current_dA=%u rpm=%d/%d",
-                    g_manual_startup.evidence.peak, can_status.current_deciamps,
-                    can_status.motor1_rpm, can_status.motor2_rpm);
-            }
-            if (!gpio_emergency && !can_status.emergency &&
-                g_follow_startup.assist.observe(last_can_status_rx,
-                    can_status.current_received_us, can_status.current_deciamps,
-                    can_status.motor1_rpm, can_status.motor2_rpm)) {
-                ESP_LOGI("FOLLOW_STARTUP", "ESTIMATED peak_dA=%d current_dA=%u rpm=%d/%d",
-                    g_follow_startup.assist.evidence.peak, can_status.current_deciamps,
-                    can_status.motor1_rpm, can_status.motor2_rpm);
-            }
+            const int64_t status_rx_us = esp_timer_get_time();
+            last_can_status_rx = status_rx_us;
             xSemaphoreTake(g_lock, portMAX_DELAY);
             g_bot.can_voltage_decivolts = can_status.battery_decivolts;
             g_bot.can_current_deciamps = can_status.current_deciamps;
@@ -1346,6 +1603,15 @@ static void robot_task(void *arg)
                 g_bot.follow_enabled = false;
                 g_bot.sL = g_bot.sR = 0;
                 g_bot.state = S_ESTOP;
+                g_bot.estop_hold = true;
+            } else if (g_bot.estop_hold && !key_emergency &&
+                       estop_key_release_us != 0 &&
+                       status_rx_us - estop_key_release_us >= ESTOP_CLEAR_CONFIRM_US) {
+                // Key released and a fresh STM32 status reports no latched
+                // E-stop (STM32 was restarted): leave S_ESTOP.
+                g_bot.estop_hold = false;
+                estop_key_release_us = 0;
+                if (g_bot.state == S_ESTOP) g_bot.state = S_IDLE;
             }
             xSemaphoreGive(g_lock);
         }
@@ -1354,10 +1620,15 @@ static void robot_task(void *arg)
         xSemaphoreTake(g_lock, portMAX_DELAY);
         g_bot.can_rx_age_ms = can_age_ms > 65535 ? 65535 : (uint16_t)can_age_ms;
         g_bot.can_rx_ok = last_can_status_rx != 0 && can_age_ms <= 500;
-        const bool lift_inhibited = g_bot.gpio_emergency || g_bot.can_emergency ||
+        const bool lift_inhibited = g_bot.pca_emergency || g_bot.can_emergency ||
                                     g_bot.state == S_ESTOP;
         xSemaphoreGive(g_lock);
-        const unsigned lift_keys = g_lift.update(SweeperUI::liftKeys(), lift_inhibited);
+        bool lift_touch_timed_out = false;
+        const unsigned touch_lift_keys = SweeperUI::liftKeys(&lift_touch_timed_out);
+        const unsigned pca_lift_keys = i2c_status.valid
+            ? ((i2c_status.inputs >> 2) & 0x03u) : 0u;
+        const unsigned lift_keys = g_lift.update(
+            touch_lift_keys | pca_lift_keys, lift_inhibited);
 
         /* Setting 15 changes only the ranging input source:
            SIMULATION = UART D frames, REAL = ESP-NOW Tag frames. */
@@ -1376,15 +1647,18 @@ static void robot_task(void *arg)
             g_previous_raw_balance_delta = 0.0f;
             g_last_geometry_pair={0,0,false,false};g_last_geometry_pair_us=0;
             g_display_range_l = g_display_range_r = 0;
-            g_follow_geometry_rx_us = 0;
             xSemaphoreTake(g_lock, portMAX_DELAY);
             g_bot.sL = g_bot.sR = 0;
             g_bot.mask = 0;
             memset(g_bot.tag_distance_cm, 0, sizeof(g_bot.tag_distance_cm));
             g_bot.tag_anchor_mask = 0;
             g_bot.tag_packet_version = 0;
+            g_bot.uwb_two_anchor_mode = false;
+            g_bot.uwb_pair_sample_us = 0;
+            g_pair_front_confirmed.store(false);
             g_bot.target_pose_valid = false;
             g_bot.uwb_pose_estimated = false;
+            g_bot.uwb_angle_held = false;
             g_bot.target_ranges_held = false;
             g_bot.target_geometry_shadow = false;
             g_bot.target_range_pair_error = false;
@@ -1576,7 +1850,8 @@ static void robot_task(void *arg)
                     CIR_SAMPLES,(double)a.noise,(double)a.peak,a.peak_index,
                     (double)a.first_path,a.early_index,a.usable,(unsigned long)m.read_us);
                 // Only the active TAG session may influence ranging quality.
-                if (!memcmp(mac,g_cir_source_mac,6) && g_cir_source_valid)
+                if (SweeperUI::anchorCount() == 3 &&
+                    !memcmp(mac,g_cir_source_mac,6) && g_cir_source_valid)
                     g_ranging.observeCir(m,a,cir_frame.received_us);
             } else if (event == CirDiagnostics::Receiver::Event::Invalid ||
                        event == CirDiagnostics::Receiver::Event::Conflict ||
@@ -1599,11 +1874,43 @@ static void robot_task(void *arg)
             have_sequence = true;
             int16_t frame_filtered_l = frame.packet.distance_cm[0];
             int16_t frame_filtered_r = frame.packet.distance_cm[1];
-            const uint8_t filtered_mask = process_projected_ranges(frame.packet,
-                              frame.received_us,
-                              frame_filtered_l, frame_filtered_r);
+            const bool two_anchors = SweeperUI::anchorCount() == 2;
+            static TagRemoteProtocol::MeasurementClock pair_clock;
+            static bool previous_two_anchors = false;
+            static uint8_t pair_mask = 0;
+            static const char *last_pair_result = nullptr;
+            bool new_pair = false;
+            if (previous_two_anchors != two_anchors) {
+                pair_clock = {};
+                pair_mask = 0;
+                last_pair_result = nullptr;
+                g_pair_front_confirmed.store(false);
+                g_uwb_filter_reset.store(true);
+                g_follow_control_reset.store(true);
+                previous_two_anchors = two_anchors;
+            }
+            uint8_t filtered_mask = 0;
+            if (two_anchors) {
+                new_pair = pair_clock.observe(frame.packet, frame.received_us);
+                if (pair_clock.session_changed) {
+                    g_uwb_filter_reset.store(true);
+                    g_pair_front_confirmed.store(false);
+                }
+                if (new_pair && pair_clock.fresh(last_rx)) {
+                    pair_mask = filter_uwb_ranges(frame_filtered_l, frame_filtered_r,
+                        frame.packet.valid_mask & 3, frame_filtered_l, frame_filtered_r);
+                }
+                if (pair_clock.fresh(last_rx) && !g_uwb_filter_reset.load()) {
+                    filtered_mask = pair_mask;
+                    frame_filtered_l = g_display_range_l;
+                    frame_filtered_r = g_display_range_r;
+                }
+            } else {
+                filtered_mask = process_projected_ranges(frame.packet, frame.received_us,
+                                                        frame_filtered_l, frame_filtered_r);
+            }
             static int64_t last_range_diagnostic = 0;
-            if (last_rx - last_range_diagnostic >= 500000) {
+            if (!two_anchors && last_rx - last_range_diagnostic >= 500000) {
                 last_range_diagnostic = last_rx;
                 ESP_LOGI("UWB_RANGE", "raw=%d,%d,%d mask=0x%02X kalman=%d,%d,%.1f valid=%u held=%u projection=%s residual=%.1fcm configured=%u pair_scale=%.6f processing=POSE_KALMAN",
                     frame.packet.distance_cm[0], frame.packet.distance_cm[1],
@@ -1621,6 +1928,36 @@ static void robot_task(void *arg)
                     (long long)((last_rx - g_ranging.clock().sampled_us) / 1000),
                     g_range_measurement_new,
                     (unsigned long)g_range_measurements, (unsigned long)g_range_repeats);
+                char diagnostic_line[768];
+                int diagnostic_length = snprintf(diagnostic_line, sizeof(diagnostic_line),
+                    "UWB_DIAG,%u", frame.packet.measurement_sequence);
+                for (int i = 0; i < 3 && diagnostic_length > 0 &&
+                     diagnostic_length < (int)sizeof(diagnostic_line); ++i) {
+                    diagnostic_length += snprintf(diagnostic_line + diagnostic_length,
+                        sizeof(diagnostic_line) - diagnostic_length,
+                        ",%d,%d,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu",
+                        frame.packet.sts_quality[i],
+                        frame.packet.first_path_cdbm[i],
+                        frame.packet.received_cdbm[i],
+                        frame.packet.last_result[i],
+                        (unsigned long)frame.packet.success[i],
+                        (unsigned long)frame.packet.failure[i],
+                        (unsigned long)frame.packet.timeout[i],
+                        (unsigned long)frame.packet.crc_error[i],
+                        (unsigned long)frame.packet.sts_error[i],
+                        (unsigned long)frame.packet.responder_poll_rx[i],
+                        (unsigned long)frame.packet.responder_response_tx_ok[i],
+                        (unsigned long)frame.packet.responder_response_tx_fail[i],
+                        (unsigned long)frame.packet.responder_final_rx[i],
+                        (unsigned long)frame.packet.responder_result_tx_ok[i],
+                        (unsigned long)frame.packet.responder_result_tx_fail[i]);
+                }
+                if (diagnostic_length > 0 && diagnostic_length < (int)sizeof(diagnostic_line)-1) {
+                    diagnostic_line[diagnostic_length++] = '\n';
+                    diagnostic_line[diagnostic_length] = 0;
+                    printf("%s", diagnostic_line);
+                    fflush(stdout);
+                }
                 const auto &ranging = g_ranging.result();
                 ESP_LOGI("UWB_MIN", "policy=MIN5_200MS values=%.1f,%.1f,%.1f counts=%u,%u,%u ages=%lld,%lld,%lldms",
                     (double)ranging.minimum_cm[0],(double)ranging.minimum_cm[1],
@@ -1632,11 +1969,13 @@ static void robot_task(void *arg)
                         (long long)((last_rx-ranging.minimum_sampled_us[1])/1000) : -1LL,
                     ranging.minimum_sampled_us[2] > 0 ?
                         (long long)((last_rx-ranging.minimum_sampled_us[2])/1000) : -1LL);
-                ESP_LOGI("UWB_FILTER", "quality=%s,%s,%s diagnostics=0x%02X corrected=%u predicted=%u extracted=%.1f,%+.1f filtered=%.1f,%+.1f correction=%+.1f,%+.1f fit_rms=%.1f angle_sigma=%.1f limit=%.0f bias=%.1f,%.1f model=POSITIVE_PATH cir=0x%02X",
+                ESP_LOGI("UWB_FILTER", "quality=%s,%s,%s diagnostics=0x%02X rejected=0x%02X reacquired=0x%02X corrected=%u predicted=%u angle_held=%u extracted=%.1f,%+.1f filtered=%.1f,%+.1f correction=%+.1f,%+.1f fit_rms=%.1f angle_sigma=%.1f limit=%.0f bias=%.1f,%.1f model=POSITIVE_PATH cir=0x%02X",
                     UwbRanging::pathQualityText(ranging.quality[0]),
                     UwbRanging::pathQualityText(ranging.quality[1]),
                     UwbRanging::pathQualityText(ranging.quality[2]),
-                    ranging.diagnostic_mask, ranging.corrected, ranging.predicted,
+                    ranging.diagnostic_mask, ranging.rejected_mask, ranging.reacquired_mask,
+                    ranging.corrected, ranging.predicted,
+                    ranging.angle_held,
                     (double)ranging.extracted.distance_cm, (double)ranging.extracted.angle_deg,
                     (double)ranging.pose.distance_cm, (double)ranging.pose.angle_deg,
                     (double)ranging.correction_cm[0], (double)ranging.correction_cm[1],
@@ -1670,8 +2009,9 @@ static void robot_task(void *arg)
                          frame.source_mac[3], frame.source_mac[4], frame.source_mac[5],
                          frame.rssi, frame.packet.sequence, remote_code,
                          frame.packet.distance_cm[0], frame.packet.distance_cm[1],
-                         frame.packet.distance_cm[2], frame.packet.distance_cm[3],
-                         frame.packet.valid_mask);
+                         two_anchors ? 0 : frame.packet.distance_cm[2],
+                         two_anchors ? 0 : frame.packet.distance_cm[3],
+                         frame.packet.valid_mask & (two_anchors ? 3 : 0xff));
                 const uint8_t previous_code = last_remote_code;
                 last_remote_code = remote_code;
                 apply_remote_code(remote_code, previous_code);
@@ -1686,9 +2026,9 @@ static void robot_task(void *arg)
                 local.tag_adc1 = frame.packet.adc1_raw;
             }
             for (size_t i = 0; i < TagRemoteProtocol::kAnchorSlots; ++i)
-                local.tag_distance_cm[i] = frame.packet.distance_cm[i];
-            local.tag_anchor_mask = frame.packet.valid_mask;
-            if (!g_ranging.clock().fresh(esp_timer_get_time()))
+                local.tag_distance_cm[i] = two_anchors && i >= 2 ? 0 : frame.packet.distance_cm[i];
+            local.tag_anchor_mask = frame.packet.valid_mask & (two_anchors ? 3 : 0xff);
+            if (!(two_anchors ? pair_clock : g_ranging.clock()).fresh(esp_timer_get_time()))
                 local.tag_anchor_mask = 0;
             for (size_t i = 0; i < TagRemoteProtocol::kAnchorSlots; ++i) {
                 if (local.tag_distance_cm[i] <= 0)
@@ -1698,11 +2038,51 @@ static void robot_task(void *arg)
             local.remote_age_ms = 0;
             local.remote_keys = frame.packet.key_state;
             local.remote_rssi = frame.rssi;
-            update_target_pose(&local, true);
+            const bool same_pair_tracking = local.uwb_two_anchor_mode && two_anchors &&
+                !pair_clock.session_changed;
+            if (!same_pair_tracking) {
+                local.uwb_pair_sample_us = 0;
+                if (two_anchors) local.uwb_pose_valid = false;
+            }
+            local.uwb_two_anchor_mode = two_anchors;
+            const uint8_t tag_anchor_mask = local.tag_anchor_mask;
+            update_target_pose(&local, !two_anchors);
+            if (two_anchors && new_pair && local.uwb_pose_valid && !local.target_ranges_held)
+                local.uwb_pair_sample_us = pair_clock.sampled_us;
+            local.tag_anchor_mask = tag_anchor_mask;
+            local.tag_packet_version = frame.packet.version;
             select_follow_pose(&local);
             if (g_follow_enabled) {
+                if (two_anchors && selected_follow_source() != FollowSource::Lidar) {
+                    const char *pair_result = local.target_pose_valid ?
+                        (local.target_ranges_held ? "HOLD" : "OK") :
+                        !pair_clock.fresh(last_rx) ? "STALE" :
+                        g_uwb_filter_reset.load() ? "FILTER_RESET" :
+                        !((frame.packet.valid_mask & 1) && frame.packet.distance_cm[0] > 0) ? "A0_MISSING" :
+                        !((frame.packet.valid_mask & 2) && frame.packet.distance_cm[1] > 0) ? "A1_MISSING" :
+                        local.target_range_pair_error ? "GEOMETRY" :
+                        local.target_ranges_held ? "HELD" :
+                        !local.uwb_pose_valid ? "INVALID_POSE" : "FRONT_WAIT";
+                    if (!last_pair_result || strcmp(last_pair_result, pair_result) != 0) {
+                        ESP_LOGI("UWB_PAIR", "%s pkt=%u seq=%u new=%u age=%lldms raw=%d/%d mask=0x%02X ds=%u/%u held=%u",
+                                 pair_result, (unsigned)frame.packet.sequence,
+                                 (unsigned)frame.packet.measurement_sequence, (unsigned)new_pair,
+                                 (long long)((last_rx - pair_clock.sampled_us) / 1000),
+                                 frame.packet.distance_cm[0], frame.packet.distance_cm[1],
+                                 (unsigned)(frame.packet.valid_mask & 3),
+                                 (unsigned)frame.packet.last_result[0],
+                                 (unsigned)frame.packet.last_result[1],
+                                 (unsigned)local.target_ranges_held);
+                        last_pair_result = pair_result;
+                    }
+                } else {
+                    last_pair_result = nullptr;
+                }
+                if (two_anchors && local.target_pose_valid && !local.target_ranges_held &&
+                    selected_follow_source() != FollowSource::Lidar)
+                    g_pair_front_confirmed.store(true);
                 const bool uwb_follow = selected_follow_source() == FollowSource::Uwb;
-                const bool keep_uwb_command = uwb_follow && !local.target_pose_valid &&
+                const bool keep_uwb_command = !two_anchors && uwb_follow && !local.target_pose_valid &&
                     tag_position_within_stop_wait(esp_timer_get_time(), SweeperUI::tagStopWaitMs()) &&
                     (local.state == S_FOLLOW || local.state == S_ALIGN ||
                      local.state == S_TURN_L || local.state == S_TURN_R);
@@ -1714,7 +2094,7 @@ static void robot_task(void *arg)
                    FOLLOW stays armed and resumes when the Tag moves away;
                    only an explicit remote/touch command may toggle it. */
                 local.follow_enabled = g_follow_enabled;
-            }
+            } else last_pair_result = nullptr;
 
             /* 결과 저장 */
             store_control_state(local);
@@ -1744,6 +2124,7 @@ static void robot_task(void *arg)
             const bool estimated =
                 g_projected_pose.status == UwbGeometry::ProjectionStatus::Estimated;
             g_projected_pose.valid = false;
+            g_projected_angle_held = false;
             g_projection_status = estimated ? UwbGeometry::ProjectionStatus::EstimateExpired :
                                              UwbGeometry::ProjectionStatus::MissingRanges;
             const bool uwb_selected = selected_follow_source() == FollowSource::Uwb;
@@ -1751,6 +2132,7 @@ static void robot_task(void *arg)
             xSemaphoreTake(g_lock, portMAX_DELAY);
             g_bot.uwb_pose_valid = false;
             g_bot.uwb_pose_estimated = false;
+            g_bot.uwb_angle_held = false;
             g_bot.tag_projection_status = g_projection_status;
             if (uwb_selected) {
                 g_bot.target_pose_valid = false;
@@ -1772,10 +2154,13 @@ static void robot_task(void *arg)
             follow_now-lidar_update_us <= LIDAR_TARGET_AGE_MS*1000LL;
         const FollowSource follow_source = selected_follow_source();
         const bool bridge_uwb_ok = !tag_link_lost &&
-            loss_snapshot.uwb_pose_valid &&
-            !loss_snapshot.uwb_pose_estimated &&
-            !loss_snapshot.target_ranges_held &&
-            (loss_snapshot.mask & 3) == 3;
+            (loss_snapshot.uwb_two_anchor_mode
+                ? (loss_snapshot.target_pose_valid && loss_snapshot.uwb_pair_sample_us > 0 &&
+                   follow_now - loss_snapshot.uwb_pair_sample_us <=
+                       (loss_snapshot.target_ranges_held ? kPairDropoutHoldUs : 300000))
+                : (loss_snapshot.uwb_pose_valid && !loss_snapshot.uwb_angle_held &&
+                   !loss_snapshot.uwb_pose_estimated && !loss_snapshot.target_ranges_held &&
+                   (loss_snapshot.mask & 3) == 3));
         const bool bridge_lidar_ok = lidar_fresh &&
             loss_snapshot.lidar_target_locked &&
             loss_snapshot.lidar_target_distance_mm > 0;
@@ -1794,7 +2179,9 @@ static void robot_task(void *arg)
                 g_bot.target_pose_valid = false;
                 g_bot.state = S_NOSIG;
                 g_bot.follow_enabled = true;
-                g_uwb_filter_reset.store(true);
+                // A brief loss of the selected control source must not
+                // reinitialize the two-anchor distance/bearing filters.
+                if (!loss_snapshot.uwb_two_anchor_mode) g_uwb_filter_reset.store(true);
                 g_follow_control_reset.store(true);
                 ESP_LOGW(TAG, "Follow source %s lost (link=%lld ms, range=%lld ms) - FOLLOW remains armed",
                          follow_source == FollowSource::Lidar ? "LIDAR" :
@@ -1810,15 +2197,36 @@ static void robot_task(void *arg)
            and right ramps. Reversing direction crosses zero first; releasing
            a direction ramps down instead of stopping abruptly. */
         const int64_t can_command_now = esp_timer_get_time();
-        const bool projected_stop_required = g_follow_enabled && g_three_anchor_source &&
-            selected_follow_source() == FollowSource::Uwb &&
-            (tag_link_lost || !tag_position_within_stop_wait(can_command_now, tag_stop_wait_ms));
-        if (g_manual_stop_pending || can_command_now - last_can_command_tx >= 100000 ||
+        const bool two_anchors_selected = SweeperUI::anchorCount() == 2;
+        const bool pair_stop_required = !sim_enabled && follow_source != FollowSource::Lidar &&
+            (two_anchors_selected || loss_snapshot.uwb_two_anchor_mode) &&
+            (!two_anchors_selected || !loss_snapshot.uwb_two_anchor_mode ||
+             !loss_snapshot.target_pose_valid || tag_link_lost ||
+             loss_snapshot.uwb_pair_sample_us <= 0 ||
+             can_command_now - loss_snapshot.uwb_pair_sample_us >
+                 (loss_snapshot.target_ranges_held ? kPairDropoutHoldUs : 300000) ||
+             (SweeperUI::cameraEnabled() && !g_pair_front_confirmed.load()));
+        const bool projected_stop_required = g_follow_enabled &&
+            (pair_stop_required || (g_three_anchor_source && follow_source == FollowSource::Uwb &&
+             (tag_link_lost || !tag_position_within_stop_wait(can_command_now, tag_stop_wait_ms))));
+        if (g_follow_enabled && pair_stop_required &&
+            (can_output_left != 0 || can_output_right != 0)) {
+            ESP_LOGI("UWB_PAIR", "STOP pose=%u held=%u mask=0x%02X sample_age=%lldms link_lost=%u front=%u",
+                     (unsigned)loss_snapshot.target_pose_valid,
+                     (unsigned)loss_snapshot.target_ranges_held, (unsigned)loss_snapshot.mask,
+                     loss_snapshot.uwb_pair_sample_us > 0 ? (long long)
+                         ((can_command_now - loss_snapshot.uwb_pair_sample_us) / 1000) : -1LL,
+                     (unsigned)tag_link_lost,
+                     (unsigned)(!SweeperUI::cameraEnabled() || g_pair_front_confirmed.load()));
+        }
+        const uint8_t requested_lift_bits =
+            LiftControl::encode(lift_keys, OtaUpdate::requested());
+        if (g_manual_stop_pending || requested_lift_bits != last_lift_bits_tx ||
+            can_command_now - last_can_command_tx >= 100000 ||
             (projected_stop_required && (can_output_left != 0 || can_output_right != 0))) {
             int16_t command_left;
             int16_t command_right;
             robot_state_t command_state;
-            bool command_gpio_emergency;
             bool command_can_emergency;
             robot_t drive_snapshot;
             xSemaphoreTake(g_lock, portMAX_DELAY);
@@ -1826,7 +2234,6 @@ static void robot_task(void *arg)
             command_left = g_bot.sL;
             command_right = g_bot.sR;
             command_state = g_bot.state;
-            command_gpio_emergency = g_bot.gpio_emergency;
             command_can_emergency = g_bot.can_emergency;
             xSemaphoreGive(g_lock);
             /* The STM32 latches byte7 bit7 and powers the motor stage off
@@ -1834,67 +2241,48 @@ static void robot_task(void *arg)
                E-STOP. A missing follow signal is a zero-speed normal stop so
                the drive can resume when valid ranging data returns. */
             const bool command_emergency = command_state == S_ESTOP ||
-                                           command_gpio_emergency ||
-                                           command_can_emergency;
+                                           command_can_emergency ||
+                                           drive_snapshot.pca_emergency;
             const bool manual_command = is_manual_drive_state(command_state);
-            const bool manual_pivot = command_state == S_MAN_LEFT ||
-                                      command_state == S_MAN_RIGHT;
-
-            if (!manual_command || command_emergency || g_manual_stop_pending ||
-                g_jog_force_zero || g_manual_jog.active()) g_manual_startup.cancel();
-            const bool startup_was_running = g_manual_startup.running;
-            const bool startup_command = g_manual_startup.update(can_command_now);
-            if (startup_was_running && !startup_command && !g_manual_startup.estimated)
-                ESP_LOGI("STARTUP", "TIMEOUT_UNCONFIRMED peak_dA=%d",
-                         g_manual_startup.evidence.peak);
-
             const bool follow_command = g_follow_enabled &&
                 (command_state == S_FOLLOW || command_state == S_ALIGN ||
                  command_state == S_TURN_L || command_state == S_TURN_R);
-            const bool lidar_blocks_assist = drive_snapshot.lidar_ok &&
-                drive_snapshot.lidar_nearest_mm > 0 &&
-                drive_snapshot.lidar_nearest_mm <= SweeperUI::settingValue(11) * 10.0f;
-            const bool follow_assist_allowed = follow_command &&
-                !(follow_source == FollowSource::Uwb && g_three_anchor_source &&
-                  !g_ranging.fresh(can_command_now)) &&
-                !command_emergency && !g_manual_stop_pending && !g_jog_force_zero &&
-                drive_snapshot.can_rx_ok && drive_snapshot.can_rx_age_ms <= 150 &&
-                (!drive_snapshot.uwb_pose_estimated || follow_source != FollowSource::Uwb) &&
-                (drive_snapshot.mask & 3) == 3 &&
-                g_follow_startup_clearance && !lidar_blocks_assist &&
-                g_follow_geometry_rx_us != 0 &&
-                can_command_now - g_follow_geometry_rx_us <= 500000 &&
-                /* A negative inner wheel is still travelling steering. Do
-                   not misclassify it as an in-place pivot startup. */
-                !(g_follow_translating_steer.load() &&
-                  FollowTurnLimit::pivot(command_left, command_right));
-            const bool follow_was_running = g_follow_startup.assist.running;
-            const bool follow_assist = g_follow_startup.update(can_command_now,
-                command_left, command_right, follow_assist_allowed,
-                drive_snapshot.can_current_deciamps, drive_snapshot.can_motor1_rpm,
-                drive_snapshot.can_motor2_rpm,
-                (unsigned long long)lroundf(SweeperUI::settingValue(9)) * 1000ULL);
-            if (follow_was_running && !follow_assist && follow_assist_allowed &&
-                !g_follow_startup.assist.estimated &&
-                can_command_now - g_follow_startup.assist.since >= g_follow_startup.assist.window)
-                ESP_LOGI("FOLLOW_STARTUP", "TIMEOUT_UNCONFIRMED peak_dA=%d",
-                         g_follow_startup.assist.evidence.peak);
-
+            if (manual_command) g_drive_follow_timing = false;
+            else if (g_follow_enabled) g_drive_follow_timing = true;
+            const float ramp_acceleration_time_s = std::clamp(
+                SweeperUI::settingValue(
+                    DriveTiming::accelIndex(g_drive_follow_timing)),
+                0.5f, 5.0f);
+            const float ramp_deceleration_time_s = std::clamp(
+                SweeperUI::settingValue(
+                    DriveTiming::decelIndex(g_drive_follow_timing)),
+                0.5f, 5.0f);
+            const float ramp_dt_s = std::clamp(
+                (float)(can_command_now - last_can_command_tx) * 0.000001f,
+                0.001f, 0.100f);
             if (command_emergency) {
                 g_manual_jog.cancel();
                 g_jog_force_zero = false;
                 can_output_left = 0;
                 can_output_right = 0;
-                manual_ramp_active = false;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
+                motion_ramp_active = false;
             } else if (g_manual_stop_pending || g_jog_force_zero) {
                 can_output_left = can_output_right = 0;
-                manual_ramp_active = false;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
+                motion_ramp_active = false;
                 g_jog_force_zero = false;
             } else if (g_manual_jog.active()) {
                 const bool pulse = g_manual_jog.output(can_command_now);
                 can_output_left = pulse ? command_left : 0;
                 can_output_right = pulse ? command_right : 0;
-                manual_ramp_active = false;
+                left_command_ramp.reset(
+                    (float)can_output_left / (float)MOTOR_MAX_RPM);
+                right_command_ramp.reset(
+                    (float)can_output_right / (float)MOTOR_MAX_RPM);
+                motion_ramp_active = false;
                 if (!g_manual_jog.active()) {
                     xSemaphoreTake(g_lock, portMAX_DELAY);
                     g_bot.sL = g_bot.sR = 0;
@@ -1902,85 +2290,71 @@ static void robot_task(void *arg)
                     xSemaphoreGive(g_lock);
                     command_state = S_IDLE;
                 }
-            } else if (startup_command) {
-                // STM32 performs the smooth PWM ramp. Cruise speed must not
-                // reduce the initial drive command needed to overcome load.
-                can_output_left = (int16_t)std::clamp(
-                    RemoteDrive::assisted(command_left, command_left, command_right,
-                        manual_pivot ? ManualStartup::PivotCommand : ManualStartup::StraightCommand),
-                    -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                can_output_right = (int16_t)std::clamp(
-                    RemoteDrive::assisted(command_right, command_left, command_right,
-                        manual_pivot ? ManualStartup::PivotCommand : ManualStartup::StraightCommand),
-                    -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                manual_ramp_active = true;
-            } else if (follow_assist) {
-                can_output_left = (int16_t)std::clamp(
-                    FollowStartup::command(command_left, command_left, command_right),
-                    -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                can_output_right = (int16_t)std::clamp(
-                    FollowStartup::command(command_right, command_left, command_right),
-                    -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                g_follow_startup.noteCommand(can_output_left, can_output_right);
-                manual_ramp_active = false;
-            } else if (manual_command || follow_command) {
-                // Keep one ramp for all manual directions, including handover.
-                // STM32 handles smooth PWM and direction-change
-                // deceleration/settling. Avoid retargeting its curve every 100 ms.
-                can_output_left = (int16_t)std::clamp((int)command_left,
-                                                     -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                can_output_right = (int16_t)std::clamp((int)command_right,
-                                                      -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                manual_ramp_active = true;
-            } else if (manual_command || manual_ramp_active) {
-                const int accel_step = (int)lroundf(
-                    MOTOR_MAX_RPM * 0.1f /
-                    std::max(SweeperUI::settingValue(6), 0.1f));
-                const int decel_step = (int)lroundf(
-                    MOTOR_MAX_RPM * 0.1f /
-                    std::max(SweeperUI::settingValue(7), 0.1f));
-                const int16_t target_left = manual_command
-                    ? (int16_t)std::clamp((int)command_left,
-                                           -MOTOR_MAX_RPM, MOTOR_MAX_RPM)
-                    : 0;
-                const int16_t target_right = manual_command
-                    ? (int16_t)std::clamp((int)command_right,
-                                           -MOTOR_MAX_RPM, MOTOR_MAX_RPM)
-                    : 0;
-                can_output_left = ramp_motor_command(
-                    can_output_left, target_left, accel_step, decel_step);
-                can_output_right = ramp_motor_command(
-                    can_output_right, target_right, accel_step, decel_step);
-                manual_ramp_active = manual_command || can_output_left != 0 ||
-                                     can_output_right != 0;
+            } else if (manual_command || follow_command || motion_ramp_active) {
+                RemoteDrive::Command target = {
+                    (manual_command || follow_command)
+                        ? std::clamp((int)command_left, -MOTOR_MAX_RPM, MOTOR_MAX_RPM) : 0,
+                    (manual_command || follow_command)
+                        ? std::clamp((int)command_right, -MOTOR_MAX_RPM, MOTOR_MAX_RPM) : 0,
+                    true
+                };
+                if (manual_command) {
+                    target = RemoteDrive::limit(target,
+                        MOTOR_MAX_RPM * SweeperUI::manualSpeedLimitPercent() / 100);
+                }
+                can_output_left = (int16_t)lroundf(
+                    left_command_ramp.update(
+                        (float)target.left / (float)MOTOR_MAX_RPM,
+                        ramp_acceleration_time_s, ramp_deceleration_time_s,
+                        ramp_dt_s) * MOTOR_MAX_RPM);
+                can_output_right = (int16_t)lroundf(
+                    right_command_ramp.update(
+                        (float)target.right / (float)MOTOR_MAX_RPM,
+                        ramp_acceleration_time_s, ramp_deceleration_time_s,
+                        ramp_dt_s) * MOTOR_MAX_RPM);
+                motion_ramp_active = manual_command || follow_command ||
+                    can_output_left != 0 || can_output_right != 0;
             } else {
-                can_output_left = (int16_t)std::clamp(
-                    (int)command_left, -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
-                can_output_right = (int16_t)std::clamp(
-                    (int)command_right, -MOTOR_MAX_RPM, MOTOR_MAX_RPM);
+                can_output_left = can_output_right = 0;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
             }
 
-            /* Startup assistance must obey the same user-set follow pivot
-               limit. Apply it after every command path so no helper can raise
-               an opposing-wheel command beyond setting 08. */
+            /* Apply the follow pivot ceiling after ramping as well. */
             const bool follow_pivot_command = follow_command &&
                 FollowTurnLimit::pivot(command_left,command_right);
             if (follow_pivot_command) {
-                can_output_left = (int16_t)FollowTurnLimit::apply(can_output_left,
+                const int16_t limited_left = (int16_t)FollowTurnLimit::apply(can_output_left,
                     SweeperUI::settingValue(24),MOTOR_MAX_RPM);
-                can_output_right = (int16_t)FollowTurnLimit::apply(can_output_right,
+                const int16_t limited_right = (int16_t)FollowTurnLimit::apply(can_output_right,
                     SweeperUI::settingValue(24),MOTOR_MAX_RPM);
+                if (limited_left != can_output_left)
+                    left_command_ramp.reset(
+                        (float)limited_left / (float)MOTOR_MAX_RPM);
+                if (limited_right != can_output_right)
+                    right_command_ramp.reset(
+                        (float)limited_right / (float)MOTOR_MAX_RPM);
+                can_output_left = limited_left;
+                can_output_right = limited_right;
             }
 
             if (projected_stop_required) {
                 can_output_left = can_output_right = 0;
-                manual_ramp_active = false;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
+                motion_ramp_active = false;
             } else if (g_follow_enabled && g_three_anchor_source &&
                        selected_follow_source() == FollowSource::Uwb &&
                        drive_snapshot.uwb_pose_estimated) {
                 const auto limited = UwbGeometry::limitPairCommand(
                     can_output_left, can_output_right, g_pair_command_ceiling,
                     can_command_now-g_projected_pose_us);
+                if (limited.left != can_output_left)
+                    left_command_ramp.reset(
+                        (float)limited.left / (float)MOTOR_MAX_RPM);
+                if (limited.right != can_output_right)
+                    right_command_ramp.reset(
+                        (float)limited.right / (float)MOTOR_MAX_RPM);
                 can_output_left = (int16_t)limited.left;
                 can_output_right = (int16_t)limited.right;
             }
@@ -1988,10 +2362,29 @@ static void robot_task(void *arg)
             if (g_anchor_measurement_active) {
                 can_output_left = can_output_right = 0;
                 g_follow_enabled = false;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
+                motion_ramp_active = false;
             }
 
-            if (OtaUpdate::requested() || (follow_command && g_lidar_reverse_blocked.load()))
+            if (OtaUpdate::requested() ||
+                (follow_command && g_lidar_reverse_blocked.load())) {
                 can_output_left = can_output_right = 0;
+                left_command_ramp.reset();
+                right_command_ramp.reset();
+                motion_ramp_active = false;
+            }
+            if (!g_drive_follow_timing) {
+                const int maximum = MOTOR_MAX_RPM * SweeperUI::manualSpeedLimitPercent() / 100;
+                const auto limited = RemoteDrive::limit(
+                    {can_output_left, can_output_right, true}, maximum);
+                if (limited.left != can_output_left || limited.right != can_output_right) {
+                    left_command_ramp.reset((float)limited.left / (float)MOTOR_MAX_RPM);
+                    right_command_ramp.reset((float)limited.right / (float)MOTOR_MAX_RPM);
+                }
+                can_output_left = (int16_t)limited.left;
+                can_output_right = (int16_t)limited.right;
+            }
             const int16_t tx_left = rpm_to_can_command(can_output_left);
             const int16_t tx_right = rpm_to_can_command(can_output_right);
             const bool command_enable = tx_left != 0 || tx_right != 0;
@@ -1999,22 +2392,21 @@ static void robot_task(void *arg)
             g_bot.can_command_left = tx_left;
             g_bot.can_command_right = tx_right;
             xSemaphoreGive(g_lock);
-            // A STOP retains the profile of the motion it is stopping.
-            if (manual_command) g_drive_follow_timing = false;
-            else if (g_follow_enabled) g_drive_follow_timing = true;
-            const uint8_t accel_raw = (uint8_t)DriveTiming::encode(
-                SweeperUI::settingValue(DriveTiming::accelIndex(g_drive_follow_timing)));
-            const uint8_t decel_raw = (uint8_t)DriveTiming::encode(
-                SweeperUI::settingValue(DriveTiming::decelIndex(g_drive_follow_timing)));
             const bool tx_ok = g_can.sendDrive(tx_left, tx_right, command_enable,
                                                command_emergency,
-                                               g_manual_jog.active() ? ManualJog::AccelRaw : accel_raw,
-                                               g_manual_jog.active() ? 0u : decel_raw,
+                                               SweeperUI::settingValue(9),
                                                OtaUpdate::requested() ? 0u : lift_keys);
+            const uint8_t lift_bits_tx = LiftControl::encode(
+                lift_keys, command_emergency || OtaUpdate::requested());
+            if (tx_ok && lift_bits_tx != last_lift_bits_tx) {
+                if (lift_bits_tx == 0 && lift_touch_timed_out)
+                    ESP_LOGW("LIFT", "Touch polling timed out while the button was held");
+                ESP_LOGI("LIFT", "CAN 0x701 byte6=0x%02X", (unsigned)lift_bits_tx);
+                last_lift_bits_tx = lift_bits_tx;
+            }
             robot_t tx_snapshot;
             xSemaphoreTake(g_lock, portMAX_DELAY);
-            g_bot.lift_bits = tx_ok
-                ? LiftControl::encode(lift_keys, command_emergency || OtaUpdate::requested()) : 0;
+            g_bot.lift_bits = tx_ok ? lift_bits_tx : 0;
             tx_snapshot = g_bot;
             xSemaphoreGive(g_lock);
             static uint32_t tx_sequence = 0;
@@ -2062,13 +2454,25 @@ static void robot_task(void *arg)
                 published_width = width; published_alpha = alpha; published_gate = gate;
             }
             char pose[112];
-            const bool pose_valid = tx_snapshot.target_pose_valid &&
+            const bool control_pose_valid = tx_snapshot.target_pose_valid &&
+                !tx_snapshot.uwb_angle_held &&
                 (tx_snapshot.mask & 3) == 3 &&g_last_complete_ranges_us>0&&
                 can_command_now-g_last_complete_ranges_us<=UWB_LOSS_TO_MS*1000LL;
+            // Pair telemetry tracks the ranging solution even before FOLLOW
+            // starts; selecting/rejecting a control pose cannot flip its sign.
+            const bool pair_pose = tx_snapshot.uwb_two_anchor_mode;
+            const bool pair_pose_valid = tx_snapshot.uwb_pose_valid &&
+                !tx_snapshot.target_range_pair_error && tx_snapshot.uwb_pair_sample_us > 0 &&
+                esp_timer_get_time() - tx_snapshot.uwb_pair_sample_us <= kPairDropoutHoldUs;
+            const bool pose_valid = pair_pose ? pair_pose_valid : control_pose_valid;
+            const float pose_distance_cm = pair_pose ? tx_snapshot.uwb_distance_cm :
+                                                      tx_snapshot.target_distance_cm;
+            const float pose_angle_deg = pair_pose ? -tx_snapshot.uwb_angle_deg :
+                                                    tx_snapshot.target_angle_deg;
             snprintf(pose, sizeof(pose), "POSE,%u,%.1f,%.2f,%d,%d\n",
                 pose_valid ? 1u : 0u,
-                (double)(tx_snapshot.target_distance_cm * 10.0f),
-                (double)tx_snapshot.target_angle_deg, tx_snapshot.dL, tx_snapshot.dR);
+                (double)(pose_distance_cm * 10.0f),
+                (double)pose_angle_deg, tx_snapshot.dL, tx_snapshot.dR);
             g_uart.writeLine(pose);
             if (g_usb_serial_ready) write_serial_response(true, pose);
             if (tx_ok) g_manual_stop_pending = false;
@@ -2079,6 +2483,98 @@ static void robot_task(void *arg)
 
         /* Print a compact status line twice per second. */
         int64_t now = esp_timer_get_time();
+        const auto report_i2c = [&] {
+            char line[40];
+            snprintf(line, sizeof(line), "I2CIO,%u,%02X,%02X,%u,%02X\n",
+                     (unsigned)i2c_status.valid, (unsigned)i2c_status.inputs,
+                     (unsigned)i2c_status.outputs, (unsigned)i2c_status.error,
+                     (unsigned)i2c_status.address_acks);
+            if (g_usb_serial_ready) write_serial_response(true, line);
+            last_i2c_report_us = now;
+        };
+        if (now - last_gpio_report_us >= MONITOR_MS * 1000LL) {
+            const int adc20_raw = input_state.adc20_valid ? input_state.adc20_raw : -1;
+            char gpio_line[64];
+            snprintf(gpio_line, sizeof(gpio_line), "GPIOIO,%u,%d,%d,%d,%d\n",
+                     (unsigned)(adc20_raw >= 0),
+                     (input_state.direction_keys & REMOTE_LEFT) ? 1 : 0,
+                     (input_state.direction_keys & REMOTE_RIGHT) ? 1 : 0,
+                     input_state.gpio5_high ? 1 : 0, adc20_raw);
+            if (g_usb_serial_ready) write_serial_response(true, gpio_line);
+            last_gpio_report_us = now;
+        }
+        // InputManager owns the global PCA/ADC snapshot consumed by control and UI.
+        if (input_state.pca_sequence != last_i2c_report_sequence) {
+            report_i2c();
+            last_i2c_report_sequence = input_state.pca_sequence;
+        }
+        if (now - last_i2c_report_us >= MONITOR_MS * 1000LL) report_i2c();
+
+        const auto report_adc = [&] {
+            // pAN1(AIN1) drives the vehicle throttle mapping; pAN0/pAN2/pAN3
+            // share a wider raw range since they are not lever inputs.
+            const float norm0 = adc_normalize(adc_status.raw[0],
+                ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH);
+            const float norm1 = adc_normalize(adc_status.raw[1],
+                ADC_THROTTLE_RAW_LOW, ADC_THROTTLE_RAW_HIGH);
+            const float norm2 = adc_normalize(adc_status.raw[2],
+                ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH);
+            const float norm3 = adc_normalize(adc_status.raw[3],
+                ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH);
+            if (g_usb_serial_ready) {
+                char line[136];
+                snprintf(line, sizeof(line),
+                         "ADC,%u,%d,%d,%d,%d,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f,%u\n",
+                         (unsigned)adc_status.valid,
+                         (int)adc_status.raw[0], (int)adc_status.raw[1],
+                         (int)adc_status.raw[2], (int)adc_status.raw[3],
+                         (double)adc_status.millivolts[0], (double)adc_status.millivolts[1],
+                         (double)adc_status.millivolts[2], (double)adc_status.millivolts[3],
+                         (double)norm0, (double)norm1, (double)norm2, (double)norm3,
+                         (unsigned)adc_status.error);
+                write_serial_response(true, line);
+            }
+            last_adc_report_us = now;
+        };
+        if (input_state.adc_sequence != last_adc_report_sequence &&
+            now - last_adc_report_us >= 100000) {
+            report_adc();
+            last_adc_report_sequence = input_state.adc_sequence;
+        }
+        if (now - last_adc_report_us >= MONITOR_MS * 1000LL) report_adc();
+
+        // PCA9555 supplies manual F/N/R; GPIO3/4 supply Left/Right bits
+        // (bit values intentionally match REMOTE_FRONT/REAR/LEFT/RIGHT).
+        // F+R or Left+Right together resolves to neutral via RemoteDrive::mix.
+        // Touching the FNR tile is a momentary cruise key.
+        // Live only during follow-standby so FOLLOW remains the dedicated
+        // autonomous toggle.
+        const float throttle_vr = adc_status.valid ? adc_normalize(adc_status.raw[1],
+            ADC_THROTTLE_RAW_LOW, ADC_THROTTLE_RAW_HIGH) : 0.0f;
+        const float speed_limit_vr = adc_status.valid ? adc_normalize(adc_status.raw[2],
+            ADC_DEFAULT_RAW_LOW, ADC_DEFAULT_RAW_HIGH) : 0.0f;
+        xSemaphoreTake(g_lock, portMAX_DELAY);
+        g_bot.pca_input_bits = input_state.direction_keys;
+        g_bot.adc_norm1 = throttle_vr;
+        g_bot.adc_norm2 = speed_limit_vr;
+        xSemaphoreGive(g_lock);
+
+        if (i2c_status.valid) {
+            const uint8_t pca_code = g_follow_enabled ? 0 :
+                input_state.direction_keys;
+            // F+R together is neutral, as is Left+Right together.
+            uint8_t direction_code = pca_code;
+            if ((direction_code & 0x03) == 0x03) direction_code &= (uint8_t)~0x03;
+            if ((direction_code & 0x0C) == 0x0C) direction_code &= (uint8_t)~0x0C;
+            // Keep existing motor-command behavior: turn uses the same
+            // throttle and speed-limit demand path as before.
+            const bool travelling = (direction_code & 0x03) != 0;
+            const float demand = throttle_vr > 0.0f ? throttle_vr
+                : (travelling && SweeperUI::cruisePressed() ? 1.0f : 0.0f);
+            if (direction_code || last_pca_code)
+                apply_remote_code(direction_code, last_pca_code, demand * speed_limit_vr);
+            last_pca_code = direction_code;
+        }
         if ((now - last_monitor) / 1000 >= MONITOR_MS) {
             robot_t snap;
             xSemaphoreTake(g_lock, portMAX_DELAY);
@@ -2204,6 +2700,7 @@ static void lidar_task(void *arg)
         xSemaphoreGive(g_lock);
         const int64_t now_us = esp_timer_get_time();
         const bool uwb_seed_valid = pose_snapshot.uwb_pose_valid &&
+            !pose_snapshot.uwb_angle_held &&
             !pose_snapshot.uwb_pose_estimated &&
             !pose_snapshot.target_ranges_held && (pose_snapshot.mask & 3) == 3 &&
             g_last_complete_ranges_us > 0 &&
@@ -2393,7 +2890,10 @@ extern "C" void app_main(void)
 
     /* Match the proven original relay image and its installation record. */
     nvs_handle_t ota_nvs = 0;
-    static constexpr uint8_t C6_RELAY_IMAGE_VERSION = 7;
+    // Revision 8 adds TAG remote v5 (114-byte diagnostics packet) relay support.
+    // Bump this whenever the embedded C6 image changes so deployed P4 units
+    // actually push the new image to their onboard C6 after a P4 OTA update.
+    static constexpr uint8_t C6_RELAY_IMAGE_VERSION = 9;
     uint8_t relay_installed = 0;
     if (!ota_maintenance && nvs_open("ez_relay", NVS_READWRITE, &ota_nvs) == ESP_OK) {
         nvs_get_u8(ota_nvs, "installed", &relay_installed);
@@ -2433,45 +2933,18 @@ extern "C" void app_main(void)
     }
 
     /* UART1 is occupied by the UWB anchor, so LD06 uses UART2. */
-    if (!ota_maintenance && !g_uart.init(UART_RX_GPIO, UART_TX_GPIO, 115200, UART_NUM_1)) {
+    if (!ota_maintenance &&
+        !g_uart.init(UART_RX_GPIO, UART_PIN_NO_CHANGE, 115200, UART_NUM_1)) {
         ESP_LOGE(TAG, "Simulator/UWB UART initialization failed");
     }
 
-    const gpio_config_t vacuum_gpio_config = {
-        .pin_bit_mask = 1ULL << VACUUM_GPIO,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    if (gpio_config(&vacuum_gpio_config) == ESP_OK) {
-        gpio_set_level((gpio_num_t)VACUUM_GPIO, 0);
-        ESP_LOGI(TAG, "Unused cleaner output held LOW: GPIO%d", VACUUM_GPIO);
-    } else {
-        ESP_LOGE(TAG, "Vacuum GPIO%d initialization failed", VACUUM_GPIO);
-    }
-
-    const gpio_config_t estop_gpio_config = {
-        .pin_bit_mask = 1ULL << ESTOP_GPIO,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    if (gpio_config(&estop_gpio_config) == ESP_OK) {
-        g_estop_gpio_ready = true;
-        ESP_LOGI(TAG, "E-STOP input ready: GPIO%d, active LOW", ESTOP_GPIO);
-    } else {
-        ESP_LOGE(TAG, "E-STOP GPIO%d initialization failed", ESTOP_GPIO);
-    }
     char boot_status[48];
     snprintf(boot_status, sizeof(boot_status), "BOOT,%s,%d\n",
              reset_reason_text(boot_reset_reason), (int)boot_reset_reason);
     if (!ota_maintenance) g_uart.writeLine(boot_status);
-    if (!ota_maintenance && !g_lidar.init(LIDAR_TXD_GPIO, LIDAR_PWM_GPIO)) {
+    if (!ota_maintenance && !g_lidar.init(LIDAR_RX_GPIO, LIDAR_PWM_GPIO)) {
         ESP_LOGE(TAG, "LD06 initialization failed");
     }
-
     /* ── CAN / TWAI 초기화 ───────────────────────────── */
     g_bot.can_ok = g_can.init(CAN_TX_GPIO, CAN_RX_GPIO);
     if (!g_bot.can_ok) {
@@ -2488,18 +2961,16 @@ extern "C" void app_main(void)
     }
 
     /* ── 디스플레이 + LVGL (BSP) ─────────────────────── */
-    /* Keep the large LVGL draw buffer in PSRAM.  The BSP default requests a
-     * roughly 100 KiB DMA buffer from scarce internal RAM; after the UART,
-     * LiDAR and CAN drivers are initialized that allocation can fail and the
-     * LCD remains in its white power-on state. */
+    /* Use the AS500 partial rendering path. Keep the strip buffer in PSRAM
+     * because this controller also allocates UART, LiDAR and CAN resources. */
     bsp_display_cfg_t disp_cfg = {
         .lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG(),
-        .buffer_size   = BSP_LCD_H_RES * BSP_LCD_V_RES,
-        .double_buffer = false,
+        .buffer_size   = BSP_LCD_DRAW_BUFF_SIZE,
+        .double_buffer = BSP_LCD_DRAW_BUFF_DOUBLE,
         .flags = {
             .buff_dma    = false,
             .buff_spiram = true,
-            .sw_rotate   = false,
+            .sw_rotate   = true,
         },
     };
     lv_display_t *disp = bsp_display_start_with_config(&disp_cfg);
@@ -2525,22 +2996,44 @@ extern "C" void app_main(void)
     ESP_LOGI(TAG, "Heap after UI: internal=%lu largest=%lu",
              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-    if (!ota_maintenance) lv_timer_create(lvgl_tick_cb, 200, NULL);
+    if (!ota_maintenance) {
+        lv_timer_create(lvgl_tick_cb, 50, NULL);
+        lv_timer_create(direction_ui_tick_cb, 10, NULL);
+    }
     bsp_display_unlock();
     if (ota_maintenance) {
         ESP_LOGI(TAG, "P4 maintenance mode: motion and ESP-NOW disabled");
         return;
     }
+    const bool input_task_ready = InputManager::instance().start();
+    if (!input_task_ready)
+        ESP_LOGE(TAG, "Input manager task creation failed; motion task will remain stopped");
+
+    g_detection_pixels = static_cast<uint16_t *>(heap_caps_aligned_alloc(
+        128, kDetectionWidth * kDetectionHeight * sizeof(uint16_t), MALLOC_CAP_SPIRAM));
+    if (!g_detection_pixels ||
+        xTaskCreatePinnedToCore(camera_detection_worker, "person_detect", 8192,
+                                nullptr, 3, &g_camera_detection_task, 1) != pdPASS) {
+        heap_caps_free(g_detection_pixels);
+        g_detection_pixels = nullptr;
+        ESP_LOGE(TAG, "Camera detection task creation failed");
+    }
+    g_camera.setFrameHandler(camera_frame_handler);
+    const esp_err_t camera_error = g_camera.start();
+    if (camera_error != ESP_OK)
+        ESP_LOGE(TAG, "OV02C10 camera initialization failed: %s",
+                 esp_err_to_name(camera_error));
 
     /* ── 로봇 제어 태스크 (Core 1) ───────────────────── */
     /* robot_t now contains the full LiDAR scan.  The control path also uses
      * floating-point geometry and printf, so 4 KiB can overflow as soon as
      * FOLLOW enables that deeper call chain. */
-    BaseType_t robot_task_ok = xTaskCreatePinnedToCore(
-        robot_task, "robot_ctrl", 8192, NULL, 5, NULL, 1);
+    BaseType_t robot_task_ok = input_task_ready
+        ? xTaskCreatePinnedToCore(robot_task, "robot_ctrl", 8192, NULL, 5, NULL, 1)
+        : pdFAIL;
     if (robot_task_ok != pdPASS) {
         ESP_LOGE(TAG, "robot_ctrl task creation failed");
-        g_can.sendDrive(0, 0, false, true);
+        g_can.sendDrive(0, 0, false, true, SweeperUI::settingValue(9));
     }
     bool lidar_task_ready = false;
     if (g_lidar.isReady()) {
@@ -2552,9 +3045,12 @@ extern "C" void app_main(void)
         }
     }
 
-    OtaUpdate::finishBoot(g_bot.can_ok && g_estop_gpio_ready && g_espnow.isReady() &&
+    OtaUpdate::finishBoot(g_bot.can_ok && Buzzer::instance().initialPortStatus().valid &&
+                          g_espnow.isReady() &&
                           robot_task_ok == pdPASS && lidar_task_ready);
-    if (ota_network == ESP_OK && g_espnow.isReady() && robot_task_ok == pdPASS) {
+    /* OTA is also the recovery path when the C6 relay or a runtime task is not
+     * ready.  Do not make network discovery/update depend on those services. */
+    if (ota_network == ESP_OK) {
         const esp_err_t ota_start = OtaUpdate::start(false);
         if (ota_start != ESP_OK)
             ESP_LOGE(TAG, "Live OTA start failed: %s", esp_err_to_name(ota_start));

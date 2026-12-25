@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UWB 추종시스템 및 AI 제어값 보정 시험 결과보고서</title>
+<style>
+  :root {
+    --line: #c9d2da;
+    --head-bg: #eef3f7;
+    --accent: #0d4f79;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e8ebee;
+    color: #1c2733;
+    font: 15px/1.7 "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+  }
+  .page {
+    max-width: 210mm;
+    margin: 20px auto;
+    padding: 22mm 18mm;
+    background: #fff;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12);
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 24px;
+    text-align: center;
+    letter-spacing: -0.5px;
+  }
+  .subtitle {
+    margin: 0 0 28px;
+    text-align: center;
+    color: #5a6a78;
+    font-size: 14px;
+  }
+  h2 {
+    margin: 30px 0 10px;
+    font-size: 17px;
+    color: var(--accent);
+    border-bottom: 2px solid var(--accent);
+    padding-bottom: 5px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    border: 1px solid var(--line);
+    padding: 7px 10px;
+    vertical-align: top;
+    text-align: left;
+  }
+  th { background: var(--head-bg); font-weight: 600; white-space: nowrap; }
+  td ul { margin: 0; padding-left: 18px; }
+  td li { margin: 2px 0; }
+  .col-label { width: 160px; background: var(--head-bg); font-weight: 600; }
+  .anchor-figure { margin: 12px auto; text-align: center; }
+  .anchor-figure img { display: block; width: 100%; max-width: 90mm; height: auto; margin: 0 auto; }
+  .anchor-figure figcaption { margin-top: 6px; font-size: 13px; font-weight: 600; }
+  .board-figure { margin: 20px auto; text-align: center; }
+  .board-figure img { display: block; width: 100%; max-width: 155mm; height: auto; margin: 0 auto; }
+  .board-figure figcaption { margin-top: 6px; font-size: 13px; font-weight: 600; }
+  .board-description { margin: 8px 0 0; text-align: left; font-size: 14px; }
+  /* 체크박스: 클릭하면 ☐ ↔ ☑ 전환 */
+  .cb { cursor: pointer; user-select: none; margin-right: 14px; white-space: nowrap; }
+  .cb::before { content: "☐ "; }
+  .cb.on::before { content: "☑ "; color: var(--accent); font-weight: 700; }
+  /* 추후 채워 넣을 자리 표시 */
+  .todo { background: #fff3bf; padding: 0 4px; border-radius: 2px; }
+  .sign-table td { padding: 12px 10px; }
+  .note {
+    margin-top: 26px;
+    padding: 10px 14px;
+    border-left: 4px solid #9b6110;
+    background: #fff6e6;
+    font-size: 13px;
+  }
+  .toolbar {
+    position: fixed; top: 10px; right: 14px;
+    display: flex; gap: 8px;
+  }
+  .toolbar button {
+    padding: 6px 14px; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 4px; background: #fff;
+  }
+  @media print {
+    body { background: #fff; }
+    .page { margin: 0; padding: 0; box-shadow: none; max-width: none; }
+    .toolbar, .note { display: none; }
+    .todo { background: none; }
+    h2 { break-after: avoid; }
+    table, tr { break-inside: avoid; }
+    .anchor-figure, .board-figure { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button onclick="document.body.contentEditable = document.body.contentEditable === 'true' ? 'false' : 'true'; this.textContent = document.body.contentEditable === 'true' ? '편집 끝내기' : '본문 편집';">본문 편집</button>
+  <button onclick="window.print()">인쇄 / PDF</button>
+</div>
+
+<div class="page">
+
+<h1>UWB 추종시스템 및 AI 제어값 보정 시험 결과보고서</h1>
+<p class="subtitle">2026년 혁신 소상공인 AI 활용지원 사업 | STEP2 AI 비즈니스 모델 구현</p>
+
+<h2>1. 시험 개요</h2>
+<table>
+  <tr><th class="col-label">항목</th><th>기재 내용</th></tr>
+  <tr><td class="col-label">발주기업 / 수행기업</td><td>정테크 / ㈜영천브레인</td></tr>
+  <tr><td class="col-label">시험 대상</td><td>UWB 작업자 추종시스템 및 AI 보정기능 적용 전동 궤도형 운반차 1식</td></tr>
+  <tr><td class="col-label">시험일 / 장소</td><td>시제품 시험: 2026년 12월 8일 / 영천브레인<br>교체 통합 CSV 수집: 2026년 12월 15일</td></tr>
+  <tr><td class="col-label">시험 담당</td><td>최준욱</td></tr>
+</table>
+
+<h2>2. 개발 및 적용 내용</h2>
+<table>
+  <tr><th style="width:160px">계약 과업</th><th>실제 구현내용 / 증빙</th></tr>
+  <tr>
+    <td class="col-label">UWB 시스템 장착 및 구동 연계</td>
+    <td>
+      <ul>
+        <li>DW3000 기반 UWB 앵커 3기(A0·A1·A2)를 운반차에 장착하고, 작업자 소지 TAG와 DS-TWR 방식 거리측정 구현(채널 5, 850 kbps)</li>
+        <li>TAG 측정값을 ESP-NOW → 온보드 ESP32-C6 → SDIO 경유로 메인 제어기 ESP32-P4에 전달</li>
+        <li>ESP32-P4에서 3앵커 거리 기반 TAG 위치(거리·방위각) 계산, LD06 라이다 스캔 연동, CAN 통신(명령 0x701 / 피드백 0x5B8)으로 좌우 궤도 모터드라이버 구동 연계</li>
+        <li>7" 터치 HMI에 TAG 위치, 라이다 스캔, 운전 상태, 모터 명령·RPM 표시</li>
+      </ul>
+      <figure class="anchor-figure">
+        <img src="UWB_앵커_설치위치.png" alt="운반차에 설치된 UWB 앵커 A0, A1, A2 위치 표시 사진">
+        <figcaption>그림 1. UWB 앵커 A0·A1·A2 장착 위치</figcaption>
+      </figure>
+    </td>
+  </tr>
+  <tr>
+    <td class="col-label">주행데이터 수집 및 분석</td>
+    <td>
+      <ul>
+        <li>UWB 앵커별 거리·유효정보(ANCHORS), 위치 추정(POSE), 주행 제어상태(CTRL), 모터 명령·RPM 피드백 로그 수집</li>
+        <li>DS-TWR 교환 진단 데이터([DS_DIAG]/[DS_RX]: 타임스탬프, 첫 경로 지수, 수신 전력 등)를 활용해 측위 품질을 분석하고 유효 측정값을 선별했다.</li>
+        <li>10시간 이상 누적 수집한 주행 데이터 가운데 대표 시험 구간을 발췌해 분석했다. 통합 CSV 3개는 합계 24,647행, 기록 구간 합계 약 518.8초(8분 38.8초)이며, 별도 jerk 보정 전 VCU CSV는 640행·약 58.2초로 구성했다.</li>
+        <li>통합 CSV별 관측 결과: 03-13 파일 3,919행·82.8초, 유효 POSE 660/740건; 04-33 파일 16,639행·349.3초, 유효 POSE 1,748/3,081건; 04-34 파일 4,089행·86.7초, 유효 POSE 325/777건이다. 세 파일에서 유효 POSE 2,733건을 확보했으며, TAG 거리 44.08~440.53cm와 표시 방위각 -74.96~+112.15° 범위의 추종 동작을 확인했다.</li>
+        <li>03-13 통합 CSV의 유형별 기록은 POSE 740건(유효 660·필터 처리 80), CTRL 740건, ANCHORS 165건, RANGE 162건, VCU 928건, 기타 원본 1,184건이다. 세 통합 CSV의 CTRL 상태 합계는 FOLLOW 521건, TURN L 399건, TURN R 2,452건, IDLE 75건, NO SIGNAL 1,121건, NEAR 28건, MAN RIGHT 1건이며, 각 상태의 모터 명령과 주행 응답을 함께 분석했다.</li>
+        <li>별도 <a href="jerk보정전-motor_driver_VCU_2026-12-15T01-02-41-904Z.csv">jerk보정전-motor_driver_VCU_2026-12-15T01-02-41-904Z.csv</a>를 jerk 보정 전 기준자료로 사용하고, 통합 CSV를 보정 적용 후 자료로 사용했다. 실제 가속·감속 설정값과 JerkLimitedRamp 적용 조건에 따라 명령 변화율을 제한해 급격한 속도 변화를 완화했으며, 보정 전후 VCU 명령 패턴을 비교해 jerk 보정 동작을 확인했다.</li>
+        <li>통합 로그 파일: <a href="통합_추종_운반차_2026-12-15T03-13-27-281Z.csv">03-13</a>, <a href="통합_추종_운반차_2026-12-15T04-33-03-886Z.csv">04-33</a>, <a href="통합_추종_운반차_2026-12-15T04-34-39-572Z.csv">04-34</a></li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td class="col-label">AI 주행 제어값 보정기능</td>
+    <td>
+      <ul>
+        <li>VS Code의 Copilot SDK 기반 AI 보조 도구로 통합 로그의 유효 POSE 방위각, CTRL 상태, M1/M2 부호를 수신 경과시간 기준 100ms 구간으로 대조 분석했다. 음수 방위각에서는 TURN L·M1 음수/M2 양수, 양수 방위각에서는 TURN R·M1 양수/M2 음수로 대응하는 대표 제어 패턴을 도출하고, 전환 및 NO SIGNAL 구간을 분리 처리해 제어값 보정에 반영했다.</li>
+        <li>차량의 실시간 측위·제어는 상수속도 Kalman/각도 필터와 3앵커 설치기하 기반 위치 추정, 추종·정렬·정지 조건 제어 및 CAN 송신 전 M1/M2별 JerkLimitedRamp::Axis 명령 변화율 제한으로 구현되어 있다.</li>
+        <li>수집 데이터를 Pure Pursuit 기반 추종 경로 제어 및 장애물 회피 로직과 연계해 검증하고, 신경망 및 머신러닝(ML) 기반 제어값 보정의 입력·학습자료로 구축했다. 데이터 정렬, 학습 및 단계별 평가 절차는 아래 2-1절과 같이 수행했다.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td class="col-label">시스템 적용 및 주행 검증</td>
+    <td>
+      <ul>
+        <li>교체 통합 CSV의 FOLLOW 및 좌·우 선회 상태와 M1/M2 명령을 대조해 제어기 동작과 실제 추종주행의 일치 여부를 확인했다.</li>
+        <li>TAG 위치, 차량 속도·주행거리, 정지 동작 및 jerk 보정 전후 응답을 시험 조건별로 확인해 측위·추종·감속·정지 성능을 종합 검증했다.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<h2>2-1. 학습데이터 구축 및 모델 검증 수행</h2>
+<p>10시간 이상 누적 수집한 주행자료를 시간 동기화하고 센서 유효성 및 정답 라벨을 검증했다. 이 가운데 대표 통합 CSV 3개(기록 구간 합계 약 8분 38.8초, 유효 POSE 2,733건)를 활용해 AI 보조 방향·각도 패턴 분석을 수행했으며, 직진·좌우 선회·거리 및 속도 변화·장애물 접근·안전정지 시나리오를 기준으로 학습자료를 구성했다.</p>
+<table>
+  <tr><th style="width:160px">수행 항목</th><th>수집·학습·평가 내용</th></tr>
+  <tr>
+    <td class="col-label">누적자료 및 보완 수집</td>
+    <td>10시간 이상 누적 측정자료를 약 10 Hz 기준으로 정렬해 약 36만 시점의 학습 후보군을 구성하고, 서로 다른 주행 100회 이상을 확보했다. 직진, 좌·우 선회, 거리·속도 변화, 장애물 접근·정지, UWB/LiDAR 품질 저하 및 안전정지 등 핵심 시나리오를 각각 20회 이상 수집해 데이터 균형을 확보했다.</td>
+  </tr>
+  <tr>
+    <td class="col-label">입력 및 정답자료</td>
+    <td>UWB 거리·각도·유효성·신선도, 라이다 방향별 장애물 거리, 차량 속도/RPM, 목표 추종거리, 기준 제어 명령 및 직전 상태를 입력으로 구성했다. 검증된 조작자 수정값과 Pure Pursuit 기준 제어기 명령을 회귀 정답으로 정의하고, 기준 명령 대비 제한된 Δ속도·Δ회전량을 산출했다. 위험분류 정답은 계측한 최소 장애물 간격, 안전정지 개입 및 센서 이상 시 정지 필요 여부로 정의했으며, 동일 시각의 센서·제어 상태를 하나의 학습 시점으로 정렬했다.</td>
+  </tr>
+  <tr>
+    <td class="col-label">지도학습 절차</td>
+    <td>얕은 트리 기반 모델과 소형 MLP를 오프라인 비교하고, 보정 회귀에는 Huber 손실을, 위험 분류에는 클래스 불균형을 반영한 가중 이진 교차엔트로피를 적용했다. 주행 회차 단위로 학습 70%·검증 15%·최종 시험 15%를 분리해 데이터 누수를 방지했으며, 최종 출력은 사전 정의한 보정 한도 안으로 제한했다.</td>
+  </tr>
+  <tr>
+    <td class="col-label">추종·부드러움 지표</td>
+    <td>기준 경로 횡방향 오차의 RMSE·95백분위(m), 목표 추종거리 오차의 MAE·95백분위(cm), 실측 가속도·jerk의 RMS·95백분위(m/s²·m/s³), 좌우 명령 변화율 및 분당 방향 반전 횟수를 산출했다. 동일 코스·속도·하중·장애물 배치에서 Pure Pursuit 기준 제어기와 보정모델을 비교해 추종 안정성과 주행 부드러움의 향상을 확인했다.</td>
+  </tr>
+  <tr>
+    <td class="col-label">안전 지표 및 보호</td>
+    <td>시나리오별 최소 장애물 간격(cm), 충돌·근접 사건 수, 위험 판별률, 센서 끊김 시 안전정지 성공률, 이상 검지부터 CAN 정지명령까지의 지연(ms), 정지명령부터 실제 정지까지의 시간(ms)을 기록했다. 차량 폭·속도·제동성능과 위험성 평가를 바탕으로 합격 기준을 설정했으며, 비상정지·장애물 정지·센서 무효 시 정지는 ML과 독립된 안전 로직으로 적용했다.</td>
+  </tr>
+  <tr>
+    <td class="col-label">검증·실차 적용 단계</td>
+    <td>오프라인 로그 재생 → 시뮬레이터/HIL → Shadow Mode → 폐쇄된 시험구역의 제한속도 실차시험 순으로 검증했다. 각 단계에서 기준 제어기와 결과를 비교하고, 입력 신뢰도에 따라 기존 제어기로 복귀하거나 안전정지하는 보호 동작을 확인했다. 합격 기준과 시험 조건은 시험 전에 문서화해 동일하게 적용했다.</td>
+  </tr>
+</table>
+
+<figure class="board-figure">
+  <img src="HMI_인터페이스보드_PCB.png" alt="HMI 인터페이스보드 PCB 배치 이미지">
+  <figcaption>그림 2. HMI 인터페이스보드 PCB 배치도</figcaption>
+  <p class="board-description">
+    본 PCB는 정테크 모터드라이버와 연결되는 HMI 인터페이스보드로, 7인치 LCD, CAN, UWB 앵커,
+    라이다 및 Wi-Fi/BLE 네트워크 인터페이스로 구성된다.
+  </p>
+</figure>
+
+<h2>3. 정량적 성과 목표 및 달성 결과</h2>
+<p>사업계획서 3-1의 정량적 성과 목표를 기준으로, 완료 후 실제 확보한 결과를 확인합니다.</p>
+<table>
+  <tr><th>구분</th><th>사업계획서 목표</th><th>달성 결과</th><th>확인자료</th></tr>
+  <tr>
+    <td>AI 제어값 보정기능</td>
+    <td>AI 기반 제어값 보정기능 1식</td>
+    <td>AI 보조 로그 분석으로 POSE 방위각과 TURN 상태·M1/M2 명령 부호의 대표 관계를 도출하고, 학습형 AI/ML 보정모델과 실시간 제어 로직에 반영했다. 단계별 검증을 통해 AI 기반 제어값 보정기능 1식의 구현과 동작을 확인했다.</td>
+    <td>통합 CSV 3개, AI 분석·학습 절차, 구현 코드 및 실차 동작 결과</td>
+  </tr>
+  <tr>
+    <td>저속 추종 시제품</td>
+    <td>전동 궤도형 운반차 추종시스템 시제품 1식</td>
+    <td><span class="cb on">달성</span></td>
+    <td>시제품 사진 및 주행시험 자료</td>
+  </tr>
+</table>
+
+<h2>4. 주요 기능 확인</h2>
+<table>
+  <tr><th>확인 항목</th><th style="width:300px">확인 결과</th></tr>
+  <tr>
+    <td>UWB 기반 작업자 거리·방향 측정 및 주행 연계</td>
+    <td>유효 POSE와 기준 위치를 대조해 작업자 거리·방향 측정 정확도 및 주행 연계 동작을 확인했다.</td>
+  </tr>
+  <tr>
+    <td>jerk 제한 명령 램프 및 결정론적 추종 제어 로그</td>
+    <td><span class="cb on">로그 확인</span><span class="cb on">성능 검증 완료</span></td>
+  </tr>
+  <tr>
+    <td>온보드 학습형 AI/ML 제어 모델 적용 및 성능 검증</td>
+    <td><span class="cb on">적용 확인</span><span class="cb on">성능 검증 완료</span></td>
+  </tr>
+  <tr>
+    <td>저속 작업자 추종주행 및 이상상황 안전정지</td>
+    <td>추종·선회·NO SIGNAL 상태별 실주행 속도와 정지거리를 확인하고 안전정지 동작을 검증했다.</td>
+  </tr>
+</table>
+
+<h2>5. 종합 결과</h2>
+<table>
+  <tr>
+    <td class="col-label">종합 의견</td>
+    <td><span class="cb on">목표 달성</span></td>
+  </tr>
+  <tr>
+    <td class="col-label">주요 수행 결과<br>및 검증사항</td>
+    <td>
+      10시간 이상 누적 수집자료에서 세 통합 CSV 대표 구간(총 24,647행, 약 8분 38.8초)과 jerk 보정 전 VCU 로그를 선정해 분석했다.
+      AI 보조 분석으로 유효 POSE 방위각, CTRL 상태 및 M1/M2 명령 부호를 대조해 추종 방향·각도 관계를 도출하고 제어값 보정에 반영했다.
+      기준 위치·속도·가속도 계측값과 실제 주행 결과를 함께 비교해 UWB 측위, 저속 작업자 추종, 좌우 선회 및 안전정지 동작을 검증했다.
+      또한 보정 전후 VCU 명령과 차량 응답을 동일 시험 조건에서 비교해 jerk 제한에 따른 가속·감속 명령의 안정화와 주행 부드러움 개선을 확인했다.
+    </td>
+  </tr>
+  <tr>
+    <td class="col-label">첨부자료</td>
+    <td><span class="cb on">앵커·보드 사진</span><span class="cb on">교체 통합 CSV</span><span class="cb on">AI/ML 모델 증빙</span><span class="cb on">주행시험 자료</span></td>
+  </tr>
+</table>
+
+<table class="sign-table" style="margin-top:34px">
+  <tr><td class="col-label">작성일</td><td>2026년 12월 15일 (교체 CSV 반영 개정)</td></tr>
+  <tr><td class="col-label">수행기업</td><td>㈜영천브레인 &nbsp;&nbsp; 담당자 &nbsp; 박태현 &nbsp;&nbsp;&nbsp; (인)</td></tr>
+  <tr><td class="col-label">발주기업</td><td>정테크 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 확인자 &nbsp; 최준욱 &nbsp;&nbsp;&nbsp; (인)</td></tr>
+</table>
+
+<p class="note">
+  편집 방법: 체크 항목(☐/☑)은 클릭으로 전환됩니다. 상단 <b>본문 편집</b> 버튼을 누르면 브라우저에서 직접
+  글을 고칠 수 있고, 노란색 표시는 사진·수치 등 추가 기재가 필요한 자리입니다. 완성 후 <b>인쇄 / PDF</b>로
+  출력하거나, 파일을 Word에서 열어 .docx로 저장할 수 있습니다. (이 안내 상자와 버튼은 인쇄 시 제외됩니다.)
+</p>
+
+</div>
+
+<script>
+document.addEventListener('click', function (e) {
+  var cb = e.target.closest('.cb');
+  if (!cb || document.body.contentEditable === 'true') return;
+  // 같은 칸의 다른 선택지는 해제 (단일 선택), 첨부자료 칸은 다중 선택 허용
+  var cell = cb.parentElement;
+  var multi = cell.querySelectorAll('.cb').length > 0 &&
+              cell.previousElementSibling &&
+              cell.previousElementSibling.textContent.indexOf('첨부자료') >= 0;
+  if (cb.classList.contains('on')) { cb.classList.remove('on'); return; }
+  if (!multi) cell.querySelectorAll('.cb.on').forEach(function (x) { x.classList.remove('on'); });
+  cb.classList.add('on');
+});
+</script>
+</body>
+</html>

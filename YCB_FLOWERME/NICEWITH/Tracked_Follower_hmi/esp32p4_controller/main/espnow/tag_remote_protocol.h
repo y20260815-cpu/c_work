@@ -3,11 +3,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#include "../../../shared/tag_remote_v4.h"
+#include "../../../shared/tag_remote_v6.h"
 
 namespace TagRemoteProtocol {
 constexpr uint32_t kMagic = 0x455A5254UL;
-constexpr uint8_t kVersion = EZRT_V4_VERSION;
+constexpr uint8_t kVersion = EZRT_V6_VERSION;
 constexpr size_t kAnchorSlots = 4;
 constexpr size_t kRelayHeaderSize = 7; // MAC[6], signed RSSI
 
@@ -63,12 +63,22 @@ struct Sample {
     uint8_t diagnostic_mask = 0;
     int16_t first_path_cdbm[3] = {};
     int16_t received_cdbm[3] = {};
+    int16_t sts_quality[3] = {};
+    uint8_t last_result[3] = {};
+    uint32_t success[3] = {}, failure[3] = {}, timeout[3] = {};
+    uint32_t crc_error[3] = {}, sts_error[3] = {};
+    uint32_t responder_poll_rx[3] = {}, responder_response_tx_ok[3] = {};
+    uint32_t responder_response_tx_fail[3] = {}, responder_final_rx[3] = {};
+    uint32_t responder_result_tx_ok[3] = {}, responder_result_tx_fail[3] = {};
 };
 
 using PacketV3 = ezrt_packet_v3_t;
 using PacketV4 = ezrt_packet_v4_t;
+using PacketV5 = ezrt_packet_v5_t;
+using PacketV6 = ezrt_packet_v6_t;
 static_assert(sizeof(PacketV4) == 45, "EZRT v4 size");
 static_assert(offsetof(PacketV4, diagnostic_mask) == 32, "EZRT v4 diagnostic offset");
+static_assert(sizeof(PacketV5) == 114, "EZRT v5 size");
 static_assert(sizeof(PacketV3) == 32, "EZRT v3 size");
 static_assert(offsetof(PacketV3, measurement_sequence) == 24, "EZRT v3 sequence offset");
 
@@ -148,6 +158,52 @@ inline bool decode(const uint8_t *data, size_t length, Sample &out)
         out.diagnostic_mask = packet.diagnostic_mask;
         memcpy(out.first_path_cdbm, packet.first_path_cdbm, sizeof(out.first_path_cdbm));
         memcpy(out.received_cdbm, packet.received_cdbm, sizeof(out.received_cdbm));
+        return true;
+    }
+    if (length == sizeof(PacketV5)) {
+        PacketV5 packet;
+        memcpy(&packet, data, sizeof(packet));
+        if (!ezrt_v5_valid(packet) ||
+            !decodeVersion<PacketV5>(data, EZRT_V5_VERSION, 7, out)) return false;
+        out.measurement_sequence = packet.measurement_sequence;
+        out.measurement_age_ms = packet.measurement_age_ms;
+        out.session_id = packet.session_id;
+        out.diagnostic_mask = packet.diagnostic_mask;
+        memcpy(out.first_path_cdbm, packet.first_path_cdbm, sizeof(out.first_path_cdbm));
+        memcpy(out.received_cdbm, packet.received_cdbm, sizeof(out.received_cdbm));
+        memcpy(out.sts_quality, packet.sts_quality, sizeof(out.sts_quality));
+        memcpy(out.last_result, packet.last_result, sizeof(out.last_result));
+        memcpy(out.success, packet.success, sizeof(out.success));
+        memcpy(out.failure, packet.failure, sizeof(out.failure));
+        memcpy(out.timeout, packet.timeout, sizeof(out.timeout));
+        memcpy(out.crc_error, packet.crc_error, sizeof(out.crc_error));
+        memcpy(out.sts_error, packet.sts_error, sizeof(out.sts_error));
+        return true;
+    }
+    if (length == sizeof(PacketV6)) {
+        PacketV6 packet;
+        memcpy(&packet, data, sizeof(packet));
+        if (!ezrt_v6_valid(packet) ||
+            !decodeVersion<PacketV6>(data, EZRT_V6_VERSION, 7, out)) return false;
+        out.measurement_sequence = packet.measurement_sequence;
+        out.measurement_age_ms = packet.measurement_age_ms;
+        out.session_id = packet.session_id;
+        out.diagnostic_mask = packet.diagnostic_mask;
+        memcpy(out.first_path_cdbm, packet.first_path_cdbm, sizeof(out.first_path_cdbm));
+        memcpy(out.received_cdbm, packet.received_cdbm, sizeof(out.received_cdbm));
+        memcpy(out.sts_quality, packet.sts_quality, sizeof(out.sts_quality));
+        memcpy(out.last_result, packet.last_result, sizeof(out.last_result));
+        memcpy(out.success, packet.success, sizeof(out.success));
+        memcpy(out.failure, packet.failure, sizeof(out.failure));
+        memcpy(out.timeout, packet.timeout, sizeof(out.timeout));
+        memcpy(out.crc_error, packet.crc_error, sizeof(out.crc_error));
+        memcpy(out.sts_error, packet.sts_error, sizeof(out.sts_error));
+        memcpy(out.responder_poll_rx, packet.responder_poll_rx, sizeof(out.responder_poll_rx));
+        memcpy(out.responder_response_tx_ok, packet.responder_response_tx_ok, sizeof(out.responder_response_tx_ok));
+        memcpy(out.responder_response_tx_fail, packet.responder_response_tx_fail, sizeof(out.responder_response_tx_fail));
+        memcpy(out.responder_final_rx, packet.responder_final_rx, sizeof(out.responder_final_rx));
+        memcpy(out.responder_result_tx_ok, packet.responder_result_tx_ok, sizeof(out.responder_result_tx_ok));
+        memcpy(out.responder_result_tx_fail, packet.responder_result_tx_fail, sizeof(out.responder_result_tx_fail));
         return true;
     }
     return false;

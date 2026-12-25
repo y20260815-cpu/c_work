@@ -1,7 +1,8 @@
 param(
-    [ValidateSet('Init', 'Build', 'Usb', 'Ota')]
+    [ValidateSet('Init', 'Build', 'Usb', 'Ota', 'OtaFlash')]
     [string]$Action = 'Build',
     [string]$Ssid,
+    [string]$WifiPassword,
     [string]$Address,
     [string]$Port = 'COM14'
 )
@@ -22,7 +23,7 @@ if ($Action -eq 'Init') {
             $bytes = New-Object byte[] 24
             $rng.GetBytes($bytes)
             $password = [Convert]::ToBase64String($bytes)
-            $json = @{ ota_password = $password; wifi_ssid = $Ssid; wifi_password = '' } | ConvertTo-Json
+            $json = @{ ota_password = $password; wifi_ssid = $Ssid; wifi_password = $WifiPassword } | ConvertTo-Json
             [System.IO.File]::WriteAllText($path, $json)
         }
     } finally { $rng.Dispose() }
@@ -37,6 +38,9 @@ $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
 if (-not $config.ota_password -or -not $config.wifi_ssid) { throw 'Invalid tag OTA configuration.' }
 if ($Ssid -and $Action -ne 'Init') {
     $config.wifi_ssid = $Ssid
+    if ($PSBoundParameters.ContainsKey('WifiPassword')) {
+        $config.wifi_password = $WifiPassword
+    }
     [System.IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json))
     Write-Output 'TAG Wi-Fi SSID updated; OTA password preserved.'
 }
@@ -56,12 +60,14 @@ if ($Action -eq 'Usb') {
     & $pio run --project-dir $project --target upload --upload-port $Port
     exit $LASTEXITCODE
 }
-$ErrorActionPreference = 'Continue'
-& $pio run --project-dir $project
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($Action -ne 'OtaFlash') {
+    $ErrorActionPreference = 'Continue'
+    & $pio run --project-dir $project
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 $ErrorActionPreference = 'Stop'
-if ($Action -eq 'Ota') {
-    if (-not $Address) { throw 'Ota requires -Address <TAG IPv4 address>.' }
+if ($Action -in @('Ota', 'OtaFlash')) {
+    if (-not $Address) { throw "$Action requires -Address <TAG IPv4 address>." }
     $client = Join-Path $env:USERPROFILE '.platformio\packages\framework-arduinoespressif32\tools\espota.py'
     $firmware = 'C:\espbld\tag_target\esp32-uwb-tag\firmware.bin'
     if (-not (Test-Path -LiteralPath $firmware)) { throw 'TAG firmware not found.' }

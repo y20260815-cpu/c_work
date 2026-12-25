@@ -114,6 +114,63 @@ int main()
     assert(result.pose.valid || result.pose.status == ProjectionStatus::Ambiguous ||
            result.pose.status == ProjectionStatus::Uncertain);
 
+    const Installation uncertain_installation{80,120,120,20,0,true};
+    estimator.reset();
+    sample = sampleAt(uncertain_installation,300,100,1);
+    result = estimator.update(sample,8000000,8000000,uncertain_installation,10,150);
+    assert(result.pose.valid && !result.angle_held);
+    const float last_good_angle = result.pose.angle_deg;
+    sample.measurement_sequence++;
+    sample.distance_cm[0] = 637;
+    sample.distance_cm[1] = 518;
+    sample.distance_cm[2] = 356;
+    sample.diagnostic_mask = sample.valid_mask = 7;
+    for (int i = 0; i < 3; ++i) {
+        sample.first_path_cdbm[i] = -8000;
+        sample.received_cdbm[i] = -6500;
+    }
+    result = estimator.update(sample,8250000,8250000,uncertain_installation,10,150);
+    assert(result.rejected_mask == 7 && result.pose.valid && result.held);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,8290000,8290000,uncertain_installation,10,150);
+    assert(result.rejected_mask == 7 && result.pose.valid && result.held);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,8330000,8330000,uncertain_installation,10,150);
+    assert(result.reacquired_mask == 7);
+    assert(result.extracted.status == ProjectionStatus::Uncertain);
+    assert(result.extracted.angle_error_deg > 45);
+    assert(result.pose.valid && result.angle_held && result.predicted);
+    assert(std::fabs(result.pose.angle_deg-last_good_angle) < .001f);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,9330000,9330000,uncertain_installation,10,150);
+    assert(result.pose.valid && result.angle_held); // Exactly one second is allowed.
+    sample.measurement_sequence++;
+    result = estimator.update(sample,9330001,9330001,uncertain_installation,10,150);
+    assert(!result.pose.valid && !result.angle_held);
+
+    const Installation near_installation{40,120,120,20,0,true};
+    estimator.reset();
+    sample = sampleAt(near_installation,250,0,1);
+    result = estimator.update(sample,10000000,10000000,near_installation,10,150);
+    assert(result.pose.valid && !result.angle_held);
+    sample = sampleAt(near_installation,410,0,2);
+    for (int i = 0; i < 3; ++i) {
+        sample.first_path_cdbm[i] = -8000;
+        sample.received_cdbm[i] = -6500;
+    }
+    result = estimator.update(sample,10250000,10250000,near_installation,10,150);
+    assert(result.rejected_mask == 7 && result.pose.valid && result.held);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,10290000,10290000,near_installation,10,150);
+    assert(result.rejected_mask == 7 && result.pose.valid && result.held);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,10330000,10330000,near_installation,10,150);
+    assert(result.reacquired_mask == 7);
+    assert(result.extracted.status == ProjectionStatus::Uncertain);
+    assert(result.extracted.angle_error_deg > 45);
+    assert(result.ranges_cm[2] < 300);
+    assert(!result.pose.valid && !result.angle_held);
+
     estimator.reset();
     sample = sampleAt(installation,300,100,1);
     estimator.update(sample,4500000,4500000,installation,10,150);
@@ -144,7 +201,32 @@ int main()
     sample = sampleAt(flat,300,0,3);
     sample.distance_cm[0] = 1;
     result = estimator.update(sample,5140000,5140000,flat,10,150);
+    assert(result.pose.valid && result.held && result.rejected_mask == 1);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,5180000,5180000,flat,10,150);
+    assert(result.pose.valid && result.held && result.rejected_mask == 1);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,5220000,5220000,flat,10,150);
+    assert(result.reacquired_mask == 1);
     assert(!result.pose.valid); // Invalid geometry cannot become a prediction.
+
+    // A one-sample obstruction spike is held out of RangeHistory. A stable new
+    // island is admitted only after three mutually consistent measurements.
+    estimator.reset();
+    sample = sampleAt(installation,300,0,1);
+    const auto baseline = estimator.update(sample,11000000,11000000,installation,10,150);
+    const float baseline_distance = baseline.pose.distance_cm;
+    sample = sampleAt(installation,500,0,2);
+    result = estimator.update(sample,11040000,11040000,installation,10,150);
+    assert(result.rejected_mask == 7 && result.raw_mask == 0);
+    assert(result.pose.valid && result.held && result.predicted);
+    assert(std::fabs(result.pose.distance_cm-baseline_distance) < 50);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,11080000,11080000,installation,10,150);
+    assert(result.rejected_mask == 7 && result.raw_mask == 0);
+    sample.measurement_sequence++;
+    result = estimator.update(sample,11120000,11120000,installation,10,150);
+    assert(result.reacquired_mask == 7 && result.raw_mask == 7);
 
     estimator.reset();
     sample = sampleAt(flat,-300,2,1);

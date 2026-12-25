@@ -17,6 +17,7 @@ class smLCD;
 enum CANMessageType {
   CAN_TX_GET_CONFIG = 0x700,    // Config Read Command
   CAN_TX_PUT_CMD = 0x701,       // Config Writer Command Remocon to VCU
+  CAN_TX_MANUAL_BRAKE = 0x704,
   CAN_TX_SAVE_CMD = 0x708,      // CAN SaveConfigEvent (0x708~0x70F)
   CAN_RX_DATA_ID_BASE = 0x5B0,  // CAN_RetrieveConfigEvent (0x5B0~0x5B7, 8개 메시지)
   CAN_RX_RESPONSE_ID = 0x5B8    // CAN_From_VCU

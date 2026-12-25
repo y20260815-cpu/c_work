@@ -22,7 +22,7 @@
 #include "range_snapshot.h"
 #include "cir_snapshot.h"
 #include "../shared/cir_protocol.h"
-#include "../shared/tag_remote_v4.h"
+#include "../shared/tag_remote_v6.h"
 #include "esp_system.h"
 #include <ArduinoOTA.h>
 #include "../ota_password/tag_config.h"
@@ -42,6 +42,9 @@
 #define TAG_SLOT_DELAY_MS   20
 #define BEACON_TIMEOUT_MS   (TDMA_FRAME_MS * 3)
 #define RANGE_PERIOD_MS     40
+#ifndef TAG_ENABLE_CIR_CAPTURE
+#define TAG_ENABLE_CIR_CAPTURE 1
+#endif
 #if UWB_BEACONLESS
 #define RANGE_CYCLE_BUDGET_US (RANGE_PERIOD_MS * 1000UL)
 #define RANGE_TARGET_PERIOD_MS RANGE_PERIOD_MS
@@ -57,7 +60,7 @@
 #define BUTTON_DEBOUNCE_MS  20
 #define RANGE_VALID_MS      300
 #define REMOTE_MAGIC        0x455A5254UL
-#define REMOTE_VERSION      EZRT_V4_VERSION
+#define REMOTE_VERSION      EZRT_V6_VERSION
 #define REMOTE_ANCHOR_SLOTS 4
 #define FOLLOW_STATUS_MAGIC 0x455A4653UL
 #define FOLLOW_STATUS_TIMEOUT_MS 300
@@ -72,7 +75,7 @@
 #define BEACON_SEQ_IDX      10
 #define BEACON_FRAME_IDX    11
 #define BEACON_SLOT_IDX     13
-#define RX_BUF_LEN          64
+#define RX_BUF_LEN          128
 
 static const uint8_t PIN_RST = DW3000_PIN_RST;
 static const uint8_t PIN_IRQ = DW3000_PIN_IRQ;
@@ -85,7 +88,7 @@ static const uint8_t PIN_LED_UWB_FAIL = 32;
 static dwt_config_t uwb_config = {
     5, DWT_PLEN_1024, DWT_PAC32, 9, 9,
     3, DWT_BR_850K, DWT_PHRMODE_STD, DWT_PHRRATE_STD,
-    (1024 + 1 + 8 - 32), UWB_STS_MODE, DWT_STS_LEN_64, DWT_PDOA_M0
+    (1024 + 1 + 8 - 32), UWB_STS_MODE, DWT_STS_LEN_128, DWT_PDOA_M0
 };
 
 static uint8_t tx_report[] = {
@@ -103,6 +106,8 @@ static uint8_t tx_report[] = {
 static uint8_t rx_buffer[RX_BUF_LEN];
 static uint32_t last_rx_status = 0;
 static bool last_rx_sts_good = true;
+static int16_t last_rx_sts_quality = 0;
+static uint8_t last_rx_result = EZRT_DS_RX_OTHER_ERROR;
 static uint32_t idle_rx_ok_count = 0, idle_rx_err_count = 0, idle_rx_to_count = 0, idle_rx_sts_bad_count = 0;
 static int16_t ranges_cm[NUM_ANCHORS] = {};
 static uint8_t response_mask = 0;
@@ -141,6 +146,11 @@ static ac_packet_t calibration_active = {}, calibration_cached = {};
 static bool calibration_busy = false;
 static uint32_t calibration_started_ms = 0, calibration_last_tx_ms = 0;
 static uint32_t ds_success[NUM_ANCHORS] = {}, ds_failure[NUM_ANCHORS] = {};
+static uint32_t ds_timeout[NUM_ANCHORS] = {}, ds_crc_error[NUM_ANCHORS] = {};
+static uint32_t ds_sts_error[NUM_ANCHORS] = {};
+static uint8_t published_ds_result[NUM_ANCHORS] = {};
+static int16_t published_sts_quality[NUM_ANCHORS] = {};
+static ds_responder_counters_t responder_counters[NUM_ANCHORS] = {};
 static bool ranging_active = false;
 struct RangingDiagnostic {
     uint32_t start_us = 0, elapsed_us = 0;
@@ -148,6 +158,7 @@ struct RangingDiagnostic {
     const char *stage = "NOT_STARTED";
     const char *tx_error = "NONE";
     int16_t raw_cm = 0;
+    uint8_t result = EZRT_DS_RX_OTHER_ERROR;
     DsExchangeDiagnostic exchange;
     uint8_t response_dgc = 0, result_dgc = 0;
 };
@@ -259,7 +270,7 @@ static int cycle_remote_send_error = ESP_OK;
 static bool ota_ready = false;
 static bool ota_active = false;
 
-using TagRemotePacket = ezrt_packet_v4_t;
+using TagRemotePacket = ezrt_packet_v6_t;
 static uint32_t remote_session_id = 0;
 
 struct __attribute__((packed)) FollowStatusPacket {
@@ -269,9 +280,9 @@ struct __attribute__((packed)) FollowStatusPacket {
     uint16_t crc16;
 };
 
-// V4 preserves the v3 prefix; CRC covers all 45 bytes.
+// V5 preserves the v4 prefix; CRC covers the complete diagnostic packet.
 static_assert(NUM_ANCHORS <= REMOTE_ANCHOR_SLOTS, "Active anchors must fit the remote packet");
-static_assert(sizeof(TagRemotePacket) == 45, "EZRT v4 packet size");
+static_assert(sizeof(TagRemotePacket) == 186, "EZRT v6 packet size");
 static_assert(offsetof(TagRemotePacket, distance_cm) == 6, "EZRT v2 distance offset");
 static_assert(offsetof(TagRemotePacket, adc0_raw) == 14, "EZRT v2 ADC0 offset");
 static_assert(offsetof(TagRemotePacket, adc1_raw) == 16, "EZRT v2 ADC1 offset");
@@ -420,6 +431,19 @@ static void send_remote_packet(const char *reason)
     for (int i = 0; i < NUM_ANCHORS; ++i) {
         packet.first_path_cdbm[i] = published_first_path_cdbm[i];
         packet.received_cdbm[i] = published_received_cdbm[i];
+        packet.sts_quality[i] = published_sts_quality[i];
+        packet.last_result[i] = published_ds_result[i];
+        packet.success[i] = ds_success[i];
+        packet.failure[i] = ds_failure[i];
+        packet.timeout[i] = ds_timeout[i];
+        packet.crc_error[i] = ds_crc_error[i];
+        packet.sts_error[i] = ds_sts_error[i];
+        packet.responder_poll_rx[i] = responder_counters[i].poll_rx;
+        packet.responder_response_tx_ok[i] = responder_counters[i].response_tx_ok;
+        packet.responder_response_tx_fail[i] = responder_counters[i].response_tx_fail;
+        packet.responder_final_rx[i] = responder_counters[i].final_rx;
+        packet.responder_result_tx_ok[i] = responder_counters[i].result_tx_ok;
+        packet.responder_result_tx_fail[i] = responder_counters[i].result_tx_fail;
     }
     packet.crc16 = crc16_ccitt((const uint8_t *)&packet, sizeof(packet));
 
@@ -580,6 +604,7 @@ static void initialize_frame_addresses(void)
 
 static bool receive_frame(uint32_t timeout_uus, uint16_t *data_len, bool start_receiver = true)
 {
+    last_rx_result = EZRT_DS_RX_OTHER_ERROR;
     if (start_receiver) {
         dwt_setrxtimeout(timeout_uus);
         uwb_rxenable(DWT_START_RX_IMMEDIATE);
@@ -594,6 +619,7 @@ static bool receive_frame(uint32_t timeout_uus, uint16_t *data_len, bool start_r
             clear_rx_status();
             if (ranging_active) ++cycle_rx_software_timeouts;
             else Serial.println("[TAG0] RX software timeout");
+            last_rx_result = EZRT_DS_RESPONSE_TIMEOUT;
             return false;
         }
     } while (!(status &
@@ -604,12 +630,18 @@ static bool receive_frame(uint32_t timeout_uus, uint16_t *data_len, bool start_r
             if (status & SYS_STATUS_ALL_RX_ERR) ++idle_rx_err_count;
             else ++idle_rx_to_count;
         }
+        if (status & SYS_STATUS_RXFCE_BIT_MASK) last_rx_result = EZRT_DS_CRC_ERROR;
+        else if (status & (SYS_STATUS_CPERR_BIT_MASK | SYS_STATUS_CIAERR_BIT_MASK))
+            last_rx_result = EZRT_DS_STS_ERROR;
+        else if (status & SYS_STATUS_ALL_RX_TO) last_rx_result = EZRT_DS_RESPONSE_TIMEOUT;
+        else last_rx_result = EZRT_DS_RX_OTHER_ERROR;
         clear_rx_status();
         return false;
     }
 
     last_rx_status = status;
-    last_rx_sts_good = uwb_sts_good();
+    last_rx_sts_good = uwb_sts_good(&last_rx_sts_quality);
+    last_rx_result = last_rx_sts_good ? EZRT_DS_OK : EZRT_DS_STS_ERROR;
     if (!ranging_active) { ++idle_rx_ok_count; if (!last_rx_sts_good) ++idle_rx_sts_bad_count; }
     dwt_write32bitreg(SYS_STATUS_ID, SYS_STATUS_RXFCG_BIT_MASK);
     uint32_t frame_len = dwt_read32bitreg(RX_FINFO_ID) & RXFLEN_MASK;
@@ -687,8 +719,10 @@ static void frame_header(uint8_t *frame, uint16_t destination, uint8_t function,
     frame[9] = function;
 }
 
-static bool wait_ds(uint8_t function, uint16_t anchor, uint8_t seq)
+static bool wait_ds(uint8_t function, uint16_t anchor, uint8_t seq,
+                    uint8_t timeout_result, uint8_t &failure_result)
 {
+    failure_result = timeout_result;
     const uint32_t start = micros();
     while (true) {
         const uint32_t elapsed = micros()-start;
@@ -696,9 +730,16 @@ static bool wait_ds(uint8_t function, uint16_t anchor, uint8_t seq)
         const uint32_t remaining = DS_RX_TIMEOUT_UUS - elapsed;
         if (remaining < 100) break;
         uint16_t length = 0;
-        if (!receive_frame(remaining, &length)) continue;
-        if (!last_rx_sts_good) continue;
-        if (length == DS_DATA_LEN && valid_common_header(length) &&
+        if (!receive_frame(remaining, &length)) {
+            if (last_rx_result == EZRT_DS_CRC_ERROR ||
+                last_rx_result == EZRT_DS_STS_ERROR ||
+                last_rx_result == EZRT_DS_RX_OTHER_ERROR)
+                failure_result = last_rx_result;
+            continue;
+        }
+        if (!last_rx_sts_good) { failure_result = EZRT_DS_STS_ERROR; continue; }
+        const uint16_t expected_length = function == DS_RESULT ? DS_RESULT_DATA_LEN : DS_DATA_LEN;
+        if (length == expected_length && valid_common_header(length) &&
             rx_buffer[2] == seq && rx_buffer[9] == function &&
             read_u16_le(rx_buffer+5) == TAG_ID &&
             read_u16_le(rx_buffer+7) == anchor && rx_buffer[22] == DS_VERSION)
@@ -721,15 +762,19 @@ static bool range_ds(int index, RangingDiagnostic &diagnostic)
     diagnostic.stage = "POLL_TX";
     if (!send_uwb_frame(frame, sizeof(frame), DWT_START_TX_IMMEDIATE)) {
         diagnostic.tx_error = last_uwb_tx_error;
+        diagnostic.result = EZRT_DS_TX_ERROR;
         return false;
     }
     const uint32_t poll_tx = dwt_readtxtimestamplo32();
     diagnostic.stage = "RESPONSE_RX";
-    if (!wait_ds(DS_RESPONSE, anchor, seq)) return false;
+    if (!wait_ds(DS_RESPONSE, anchor, seq, EZRT_DS_RESPONSE_TIMEOUT,
+                 diagnostic.result)) return false;
     const uint32_t responder_poll_rx = ac_get32(rx_buffer+10);
     const uint32_t responder_response_tx = ac_get32(rx_buffer+14);
     const uint64_t response_rx = get_rx_timestamp_u64();
     exchange.first_rx = ds_capture_rx(last_rx_status);
+    exchange.first_rx.sts_good = last_rx_sts_good;
+    exchange.first_rx.sts_quality = last_rx_sts_quality;
     diagnostic.response_dgc = (dwt_read8bitoffsetreg(0x30060,3) >> 4) & 7;
     const uint32_t scheduled = (response_rx + (uint64_t)DS_REPLY_UUS*UUS_TO_DWT_TIME) >> 8;
     const uint32_t final_tx = (uint32_t)(((uint64_t)(scheduled & 0xFFFFFFFEUL) << 8) + TX_ANT_DLY);
@@ -747,31 +792,46 @@ static bool range_ds(int index, RangingDiagnostic &diagnostic)
     diagnostic.stage = "FINAL_TX";
     if (!send_uwb_frame(frame, sizeof(frame), DWT_START_TX_DELAYED)) {
         diagnostic.tx_error = last_uwb_tx_error;
+        diagnostic.result = EZRT_DS_TX_ERROR;
         return false;
     }
     exchange.actual_tx = dwt_readtxtimestamplo32();
     exchange.tx_captured = true;
     diagnostic.stage = "RESULT_RX";
-    if (!wait_ds(DS_RESULT, anchor, seq)) return false;
+    if (!wait_ds(DS_RESULT, anchor, seq, EZRT_DS_RESULT_TIMEOUT,
+                 diagnostic.result)) return false;
+    memcpy(&responder_counters[index], rx_buffer + DS_DATA_LEN,
+           sizeof(responder_counters[index]));
     exchange.second_rx = ds_capture_rx(last_rx_status);
+    exchange.second_rx.sts_good = last_rx_sts_good;
+    exchange.second_rx.sts_quality = last_rx_sts_quality;
     diagnostic.result_dgc = (dwt_read8bitoffsetreg(0x30060,3) >> 4) & 7;
     diagnostic.stage = "RESULT_TIMESTAMPS";
     if (ac_get32(rx_buffer+10) != responder_poll_rx ||
-        ac_get32(rx_buffer+14) != responder_response_tx) return false;
+        ac_get32(rx_buffer+14) != responder_response_tx) {
+        diagnostic.result = EZRT_DS_TIMESTAMP_ERROR;
+        return false;
+    }
     exchange.final_rx = ac_get32(rx_buffer+18);
     exchange.intervals_captured = true;
     const double distance = ds_distance_cm(poll_tx, (uint32_t)response_rx, final_tx,
         ac_get32(rx_buffer+10), ac_get32(rx_buffer+14), ac_get32(rx_buffer+18));
     diagnostic.stage = "DISTANCE_INVALID";
-    if (!std::isfinite(distance) || distance < .5 || distance > 32767) return false;
+    if (!std::isfinite(distance) || distance < .5 || distance > 32767) {
+        diagnostic.result = EZRT_DS_DISTANCE_INVALID;
+        return false;
+    }
     const int16_t raw = (int16_t)lround(distance);
     diagnostic.raw_cm = raw;
     ranges_cm[index] = raw;
     range_received_ms[index] = millis();
     response_mask |= (uint8_t)(1U << index);
     diagnostic.stage = "OK";
+    diagnostic.result = EZRT_DS_OK;
     diagnostic.success = true;
+#if TAG_ENABLE_CIR_CAPTURE
     capture_cir(index, diagnostic);
+#endif
     return true;
 }
 
@@ -833,7 +893,8 @@ static void process_calibration(uint16_t length)
     if (!ac_decode(rx_buffer+10, sizeof(result), &result) ||
         result.request_id != calibration_active.request_id ||
         (result.type != AC_RESULT && result.type != AC_FAILED)) return;
-    if (result.type == AC_RESULT && !ac_result_valid(&result)) {
+    if (result.type == AC_RESULT &&
+        !ac_result_valid_for(&result, ac_requested_pair_mask(&calibration_active))) {
         result.type = AC_FAILED; result.error = 2;
         Serial.println("[CAL] rejected invalid anchor measurement");
     }
@@ -886,16 +947,31 @@ static void perform_ranging(void)
     // Preserve last measured distances; response_mask identifies missing replies.
     response_mask = 0;
 
-    for (int i = 0; i < NUM_ANCHORS; ++i) {
+    /* Rotate the first responder on every cycle.  This separates an
+     * anchor-specific RX problem from a deterministic first-slot timing
+     * collision without changing the published A0/A1/A2 array indices. */
+    const int first_anchor = ranging_count % NUM_ANCHORS;
+    for (int slot = 0; slot < NUM_ANCHORS; ++slot) {
+        const int i = (first_anchor + slot) % NUM_ANCHORS;
+        published_sts_quality[i] = 0;
         diagnostics[i].start_us = micros() - cycle_start;
         if (diagnostics[i].start_us >= RANGE_CYCLE_BUDGET_US) {
             ++ds_failure[i];
             diagnostics[i].stage = "SLOT_DEADLINE";
+            diagnostics[i].result = EZRT_DS_SLOT_DEADLINE;
+            published_ds_result[i] = diagnostics[i].result;
             continue;
         }
         const uint32_t started = micros();
         if (range_ds(i, diagnostics[i])) ++ds_success[i];
-        else ++ds_failure[i];
+        else {
+            ++ds_failure[i];
+            if (diagnostics[i].result == EZRT_DS_RESPONSE_TIMEOUT ||
+                diagnostics[i].result == EZRT_DS_RESULT_TIMEOUT) ++ds_timeout[i];
+            else if (diagnostics[i].result == EZRT_DS_CRC_ERROR) ++ds_crc_error[i];
+            else if (diagnostics[i].result == EZRT_DS_STS_ERROR) ++ds_sts_error[i];
+        }
+        published_ds_result[i] = diagnostics[i].result;
         diagnostics[i].elapsed_us = micros() - started;
         service_remote();
     }
@@ -911,6 +987,11 @@ static void perform_ranging(void)
         const auto &d = diagnostics[i];
         const auto response = tag_rx_power(d.exchange.first_rx, d.response_dgc);
         const auto result = tag_rx_power(d.exchange.second_rx, d.result_dgc);
+        if (d.success) {
+            published_sts_quality[i] =
+                d.exchange.first_rx.sts_quality < d.exchange.second_rx.sts_quality ?
+                d.exchange.first_rx.sts_quality : d.exchange.second_rx.sts_quality;
+        }
         // Both received frames belong to this completed ranging exchange.
         if (!d.success || !response.valid || !result.valid) continue;
         const auto &worst = response.difference_db >= result.difference_db ? response : result;
@@ -923,44 +1004,25 @@ static void perform_ranging(void)
     }
     send_remote_packet(nullptr);
     last_espnow_ms = millis();
-    send_report();
+    /* send_report() (legacy direct-UWB report to A0) is intentionally not
+     * called: the real data path to P4 is ESP-NOW (send_remote_packet above).
+     * A0 only printed debug text from it, but still paid the DW3000 RX/CPU
+     * cost of a ~25 Hz direct frame that A1/A2 never receive, giving A0 a
+     * slightly higher ranging-timeout rate than A1/A2. Dropping it equalizes
+     * A0's per-cycle workload with A1/A2. */
     static uint32_t last_summary_ms = 0;
-    static uint32_t last_detail_ms = 0;
     const uint32_t log_now_ms = millis();
     const bool print_summary = log_now_ms-last_summary_ms >= 1000;
-    const bool print_detail = log_now_ms-last_detail_ms >= 5000;
     if (print_summary) last_summary_ms = log_now_ms;
-    if (print_detail) last_detail_ms = log_now_ms;
-    if (print_detail) {
-        for (int i = 0; i < NUM_ANCHORS; ++i) {
-            const auto &d = diagnostics[i];
-            if (d.success) {
-                Serial.printf("[DS] A%d raw=%dcm processing=RAW start_us=%lu elapsed_us=%lu stage=%s\n",
-                    i, d.raw_cm, (unsigned long)d.start_us,
-                    (unsigned long)d.elapsed_us, d.stage);
-            } else {
-                Serial.printf("[DS] A%d failed start_us=%lu elapsed_us=%lu stage=%s tx_error=%s\n",
-                    i, (unsigned long)d.start_us, (unsigned long)d.elapsed_us, d.stage, d.tx_error);
-            }
-            char line[384];
-            ds_format_exchange(line,sizeof(line),"TAG",d.exchange);
-            Serial.print(line);
-            ds_format_rx(line,sizeof(line),"TAG",d.exchange.peer,d.exchange.sequence,
-                         "RESPONSE",d.exchange.first_rx);
-            Serial.print(line);
-            ds_format_rx(line,sizeof(line),"TAG",d.exchange.peer,d.exchange.sequence,
-                         "RESULT",d.exchange.second_rx);
-            Serial.print(line);
-            tag_format_rx_power(line,sizeof(line),d.exchange.peer,d.exchange.sequence,
-                                published_ranges.sequence,d.success,d.raw_cm,
-                                "RESPONSE",d.exchange.first_rx,d.response_dgc);
-            Serial.print(line);
-            tag_format_rx_power(line,sizeof(line),d.exchange.peer,d.exchange.sequence,
-                                published_ranges.sequence,d.success,d.raw_cm,
-                                "RESULT",d.exchange.second_rx,d.result_dgc);
-            Serial.print(line);
-        }
-    }
+    /* The old print_detail block (every 5s) printed 3 anchors x 5 lines of
+     * per-exchange DS-TWR timing/RX-power detail via blocking Serial.print().
+     * At 115200 baud that is roughly 3 KB of text, ~100-250ms of blocked
+     * loop time every single time it fired - long enough to miss a ranging
+     * round with all three anchors at once (RangeHistory's 300ms reuse
+     * window lapses mid-print), producing a periodic ~5s "A0/A1/A2
+     * INCOMPLETE" dropout regardless of distance. It was debug-only output
+     * for the DS-TWR bring-up and is not needed for normal operation, so it
+     * has been removed; print_summary's single compact line stays. */
     if (print_summary) {
         Serial.printf("[DS_TIMING] measurement=%u target_ms=%u interval_us=%lu cycle_us=%lu budget_us=%lu buttons=%lu rx_sw_timeouts=%lu remote_send_error=%d\n",
             published_ranges.sequence, RANGE_TARGET_PERIOD_MS, (unsigned long)cycle_interval_us,

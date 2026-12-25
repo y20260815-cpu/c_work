@@ -100,7 +100,9 @@ void DisableAllFETs_Dual();
 	void Apply_PWM_Direct(DoubleF_VALUE fSetPwm);
 float get_m1_filter(float value);
 float get_m2_filter(float value);
-DoubleF_VALUE Dual_Motor_GetVelocty();
+DoubleF_VALUE Dual_Motor_GetVelocty(bool bridgeDisabled, bool motor1Off,
+		bool motor2Off, DoubleF_VALUE &bemfSample);
+void Update_BEMF(bool bridgeDisabled, bool motor1Off, bool motor2Off);
 uint8_t stop_throttle=0;
 uint8_t over_cnt=10;
 
@@ -182,6 +184,7 @@ int decelElapsedTime=0;
 virtual ~PWM16();
 void PWM16_START();
 void Update_PWM(uint8_t disable_pid, float target_pwm1, float target_pwm2);
+void Measure_BEMF_BridgeDisabled();
 void RequestDriveEnable(uint8_t enable, float measured_current_a,
 		uint8_t disable_pid);
 uint8_t IsElectromagneticBrakeReleased() const {

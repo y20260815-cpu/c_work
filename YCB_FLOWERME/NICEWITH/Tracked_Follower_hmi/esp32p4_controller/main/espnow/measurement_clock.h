@@ -13,7 +13,8 @@ struct MeasurementClock {
     bool observe(const Sample &sample, int64_t received_us)
     {
         session_changed = false;
-        if (sample.version != EZRT_V3_VERSION && sample.version != EZRT_V4_VERSION) {
+        if (sample.version != EZRT_V3_VERSION && sample.version != EZRT_V4_VERSION &&
+            sample.version != EZRT_V5_VERSION && sample.version != EZRT_V6_VERSION) {
             sampled_us = received_us;
             return true;
         }

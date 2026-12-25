@@ -379,7 +379,7 @@ void MainDisplayDriver::drawProgressBar(uint16_t x, uint16_t y, uint16_t w, uint
 void MainDisplayDriver::_updateDirection(VEHICLE_ACTION action) {
   if (!_lcd || !_tft) return;
 
-  const bool fnrDriveStandby = gVehicleStatus.fnrDriveStandby;
+  const bool fnrDriveStandby = gVehicleStatus.fnrDriveStandby || gVehicleStatus.fnrTimedStandby;
   // 텍스트 라벨 : action 이 바뀔 때만 다시 그린다
   if (action != _lastDirAction || fnrDriveStandby != _lastFnrDriveStandby) {
     _lastDirAction = action;
@@ -786,24 +786,24 @@ void MainDisplayDriver::_updateSensorSheet() {
   const uint16_t raw2 = adcValid ? pRelay->adc_raw2 : 0xFFFF;
   const uint16_t raw3 = adcValid ? pRelay->adc_raw3 : 0xFFFF;
   if (fabsf(curVol1 - _lastVol1) > 0.004f || raw1 != _lastAdcRaw1) {
-    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curVol1, (unsigned)raw1);
-    else snprintf(buf, sizeof(buf), "%04.1f/--", curVol1);
+    if (adcValid) snprintf(buf, sizeof(buf), "%.2f/%04u", curVol1, (unsigned)raw1);
+    else snprintf(buf, sizeof(buf), "%.2f/----", curVol1);
     _tft->fillRect(P2_ADC_LEFT_VALUE_X, P2_ROW_Y(4), P2_ADC_VALUE_W, 16, LCD_BG);
     _lcd->draw16String(P2_ADC_LEFT_VALUE_X, P2_ROW_Y(4), LCD_ACCENT, LCD_BG, buf, 1, 0);
     _lastVol1 = curVol1;
     _lastAdcRaw1 = raw1;
   }
   if (fabsf(curVol2 - _lastVol2) > 0.004f || raw2 != _lastAdcRaw2) {
-    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curVol2, (unsigned)raw2);
-    else snprintf(buf, sizeof(buf), "%04.1f/--", curVol2);
+    if (adcValid) snprintf(buf, sizeof(buf), "%.2f/%04u", curVol2, (unsigned)raw2);
+    else snprintf(buf, sizeof(buf), "%.2f/----", curVol2);
     _tft->fillRect(P2_ADC_RIGHT_VALUE_X, P2_ROW_Y(4), P2_ADC_VALUE_W, 16, LCD_BG);
     _lcd->draw16String(P2_ADC_RIGHT_VALUE_X, P2_ROW_Y(4), LCD_ACCENT, LCD_BG, buf, 1, 0);
     _lastVol2 = curVol2;
     _lastAdcRaw2 = raw2;
   }
   if (fabsf(curLimit - _lastLmDisp) > 0.004f || raw3 != _lastAdcRaw3) {
-    if (adcValid) snprintf(buf, sizeof(buf), "%04.1f/%u", curLimit, (unsigned)raw3);
-    else snprintf(buf, sizeof(buf), "%04.1f/--", curLimit);
+    if (adcValid) snprintf(buf, sizeof(buf), "%.2f/%04u", curLimit, (unsigned)raw3);
+    else snprintf(buf, sizeof(buf), "%.2f/----", curLimit);
     _tft->fillRect(P2_LIMIT_VALUE_X, P2_ROW_Y(5), P2_LIMIT_VALUE_W, 16, LCD_BG);
     _lcd->draw16String(P2_LIMIT_VALUE_X, P2_ROW_Y(5), LCD_WARNING, LCD_BG, buf, 1, 0);
     _lastLmDisp = curLimit;

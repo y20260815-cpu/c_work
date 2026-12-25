@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "../../Core/Inc/system_setup.h"
 #include "drive_mode.h"
+#include "manual_brake_control.h"
 
 #define STABILIZE_DELAY_10MS_TICK 10
 // 0.02 gave 0->100% in ~1 s (harsh launch); 0.012 stretches it to ~1.7 s.
@@ -90,6 +91,7 @@ class data_class
 private:
 	DriveModeControl drive_mode;
 	bool drive_mode_storage_ok = false;
+	ManualBrakeControl::State manual_brake_state = {false, false};
 	void update_emergency_mode_gesture();
 	typedef struct {
 		float pwm1;

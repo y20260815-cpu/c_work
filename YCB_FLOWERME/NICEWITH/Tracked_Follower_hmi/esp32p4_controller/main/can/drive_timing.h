@@ -1,14 +1,9 @@
 #pragma once
-// Tagged 0x701 timing profile, preserving DLC=8 and legacy byte3 battery codes.
-// byte2: acceleration in 0.1s; byte3: 0x80 | deceleration in 0.1s.
+// P4 ramp settings and STM32 0x701 brake-delay encoding.
 struct DriveTiming {
-    static constexpr unsigned encode(float seconds) {
-        return !(seconds >= 0.5f) ? 5u : seconds >= 5.0f ? 50u :
-               (unsigned)(seconds * 10.0f + 0.5f);
-    }
-    static constexpr bool valid(unsigned accel, unsigned byte3) {
-        return (byte3 & 0x80u) && accel >= 5 && accel <= 50 &&
-               (byte3 & 0x7fu) >= 5 && (byte3 & 0x7fu) <= 50;
+    static constexpr unsigned encodeBrakeDelay(float milliseconds) {
+        return !(milliseconds >= 100.0f) ? 20u : milliseconds >= 1000.0f ? 200u :
+               (unsigned)(milliseconds / 5.0f + 0.5f);
     }
     static constexpr unsigned accelIndex(bool follow) { return follow ? 5 : 6; }
     static constexpr unsigned decelIndex(bool follow) { return follow ? 4 : 7; }

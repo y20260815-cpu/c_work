@@ -80,10 +80,7 @@ JoystickMotorControl SwitchNavi::calculate(const BUTTON_STATE& bs, float vol1, f
   if (dt > 0.100f) dt = 0.100f;  // 일시 정지 후 한 번에 큰 폭으로 변하지 않도록 제한
 
   // ── Kick-start: 정지 상태에서 첫 구동 요청 시 최소 PWM으로 즉시 시작 ──
-  // VCU CheckBrakeState: STOP_INPUT_PWM=0.10f (source_pwm>0.10 → EMB 해제)
-  // source_pwm = CAN velocity/1000 (raw, 슬루레이트 적용 전) 기준 체크
-  // 0.11(=110/1000) 는 최대 출력의 11% → threshold 확실히 초과, 급출발 위험 없음.
-  const float KICK_MIN = 0.11f;
+  const float KICK_MIN = 0.05f;
   if (_out == 0.0f && targetSpd > 0.0f) {
     _out = fminf(targetSpd, KICK_MIN);
     _rate = 0.0f;
