@@ -271,6 +271,7 @@ private:
     lv_obj_t *m_battery_card = nullptr;
     lv_obj_t *m_battery_bar = nullptr;
     lv_obj_t *m_battery_voltage = nullptr;
+    lv_obj_t *m_battery_percent = nullptr;
     lv_obj_t *m_brake_status = nullptr;
     int m_brake_visual_state = -1;
     lv_obj_t *m_drive_card = nullptr;

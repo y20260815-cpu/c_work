@@ -37,7 +37,8 @@ static constexpr int kFollowDist = 100;  /* 이하 → 황색 */
 static constexpr int kLidarCardWidth = 506;
 static constexpr int kLidarCardHeight = 442;
 static constexpr int kLidarOriginX = 256;
-static constexpr int kLidarOriginY = (kLidarCardHeight * 4 + 5) / 10;
+static constexpr int kLidarOriginY = (kLidarCardHeight - 1) / 2;
+static constexpr int kCatEyeCenterY = kLidarOriginY - 73;
 static constexpr int kLidarFiveMeterRadius = kLidarCardHeight / 2;
 static constexpr int kLidarDisplayRadius = kLidarCardHeight * 3 / 10;
 static constexpr int kAnchorOverlayOriginX = 150;
@@ -211,7 +212,60 @@ static constexpr bool isGeometrySetting(int index)
     return index >= 27 && index <= 31;
 }
 
-static void redrawLidarRangeCanvas()
+// Paint once into the ARGB8888 range buffer. Only the eyes animate.
+static void paintCatFace(uint32_t *pixels)
+{
+    constexpr uint32_t ink = 0xFF49393B, fur = 0xFFFFE3B3, pink = 0xFFFF9E9D;
+    auto span = [&](int x, int y, int half, uint32_t color) {
+        auto *mid = pixels + (kCatEyeCenterY + y) * kLidarCardWidth + kLidarOriginX + x;
+        std::fill(mid - half, mid + half + 1, color);
+    };
+    auto oval = [&](int x, int y, int rx, int ry, uint32_t color) {
+        for (int dy = -ry; dy <= ry; ++dy) {
+            const float t = float(dy) / ry;
+            span(x, y + dy, lroundf(rx * sqrtf(1.0f - t * t)), color);
+        }
+    };
+    for (int side : {-1, 1}) {
+        // Rounded ear tips lean slightly outwards.
+        auto ear = [&](int top, int width, uint32_t color) {
+            oval(side * 62, top, 4, 4, color);
+            for (int y = top; y <= -17; ++y) {
+                const int rise = y - top;
+                span(side * (62 - rise / 4), y, 4 + rise * width / (-17 - top), color);
+            }
+        };
+        ear(-79, 27, ink);
+        ear(-75, 24, fur);
+        ear(-63, 14, pink);
+    }
+    oval(0, -3, 82, 51, ink);
+    oval(0, -3, 79, 48, fur);
+    oval(0, 23, 34, 20, 0xFFFFF8E9);
+    for (int side : {-1, 1}) {
+        oval(side * 55, 22, 10, 5, pink);
+        oval(side * 14, -39, 4, 6, 0xFFE9A45E);
+        for (int i = 0; i < 23; ++i) {
+            span(side * (69 + i), 8 - i / 5, 1, ink);
+            span(side * (69 + i), 9 - i / 5, 1, ink);
+            span(side * (69 + i), 16 + i / 4, 1, ink);
+            span(side * (69 + i), 17 + i / 4, 1, ink);
+        }
+        for (int i = 0; i <= 14; ++i) {
+            const int y = 28 - (i - 7) * (i - 7) / 10;
+            span(side * i, y, 1, ink);
+            span(side * i, y + 1, 1, ink);
+        }
+    }
+    oval(0, -37, 4, 8, 0xFFE9A45E);
+    for (int y = 17; y <= 24; ++y) span(0, y, 1, ink);
+    for (int i = 0; i < 7; ++i) span(0, 13 + i, 6 - i, ink);
+    span(0, 12, 5, ink);
+    span(0, 14, 3, pink);
+    span(0, 15, 2, pink);
+}
+
+static void redrawLidarRangeCanvas(uint32_t *pixels)
 {
     if (!s_lidar_range_canvas) return;
     lv_canvas_fill_bg(s_lidar_range_canvas, lv_color_hex(0x000000),
@@ -233,6 +287,7 @@ static void redrawLidarRangeCanvas()
        maximum detection/plot distance. */
     soft_circle(kLidarFiveMeterRadius, kMainPurple, LV_OPA_40);
     soft_circle(kLidarDisplayRadius, kMainGreen, LV_OPA_40);
+    paintCatFace(pixels);
 
     lv_obj_invalidate(s_lidar_range_canvas);
 }
@@ -240,7 +295,7 @@ static void redrawLidarRangeCanvas()
 static constexpr int kCatEyesWidth = 140;
 static constexpr int kCatEyesHeight = 70;
 static constexpr int kCatEyesX = kLidarOriginX - kCatEyesWidth / 2;
-static constexpr int kCatEyesY = 72;
+static constexpr int kCatEyesY = kCatEyeCenterY - 32;
 
 void SweeperUI::catEyeTimer(lv_timer_t *timer)
 {
@@ -1423,9 +1478,14 @@ void SweeperUI::init(bool can_ok)
               &lv_font_montserrat_28, kMainGreen);
         label(battery_tile, "BATTERY", 48, 12, 190, 30,
               &lv_font_montserrat_24, kMainText, LV_TEXT_ALIGN_LEFT);
-        m_battery_voltage = label(battery_tile, "--.-V   --%",
-                                  8, 48, 235, 34,
-                                  &lv_font_montserrat_28, kMainText);
+        m_battery_voltage = label(battery_tile, "--.-", 8, 48, 85, 34,
+                                  &lv_font_montserrat_28, kMainText, LV_TEXT_ALIGN_RIGHT);
+        label(battery_tile, "V", 95, 48, 26, 34,
+              &lv_font_montserrat_28, kMainText, LV_TEXT_ALIGN_LEFT);
+        m_battery_percent = label(battery_tile, "--", 138, 48, 64, 34,
+                                  &lv_font_montserrat_28, kMainText, LV_TEXT_ALIGN_RIGHT);
+        label(battery_tile, "%", 204, 48, 36, 34,
+              &lv_font_montserrat_28, kMainText, LV_TEXT_ALIGN_LEFT);
         m_battery_bar = lv_bar_create(battery_tile);
         lv_obj_set_pos(m_battery_bar, 10, 93);
         lv_obj_set_size(m_battery_bar, 230, 14);
@@ -1473,13 +1533,15 @@ void SweeperUI::init(bool can_ok)
         lv_obj_add_flag(m_diff_val, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(m_avg_val, LV_OBJ_FLAG_HIDDEN);
         /* Small circular TAG marker, centred on the measured position. */
-        m_dir_target = box(dir, 244, 37, 24, 24, 0xDBEAFE, kMainBlue, 12);
+        m_dir_target = box(dir, kLidarOriginX - 12, kLidarOriginY - 12, 24, 24, 0xDBEAFE, kMainBlue, 12);
+        lv_obj_add_flag(m_dir_target, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(m_dir_target, LV_OBJ_FLAG_CLICKABLE);
         label(m_dir_target, "T", 0, 3, 24, 18,
               &lv_font_montserrat_12, 0xFFFFFF);
         m_dir_line = lv_line_create(dir);
         set_line_segment(m_dir_line, m_dir_line_points, kLidarOriginX, kLidarOriginY,
-                         kLidarOriginX, 49);
+                         kLidarOriginX, kLidarOriginY);
+        lv_obj_add_flag(m_dir_line, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_line_color(m_dir_line, lv_color_hex(kMainMuted), 0);
         lv_obj_set_style_line_width(m_dir_line, 2, 0);
         lv_obj_set_style_line_dash_width(m_dir_line, 6, 0);
@@ -1501,7 +1563,7 @@ void SweeperUI::init(bool can_ok)
             lv_canvas_set_buffer(range_canvas, range_buf, kLidarCardWidth, kLidarCardHeight,
                                  LV_COLOR_FORMAT_ARGB8888);
             s_lidar_range_canvas = range_canvas;
-            redrawLidarRangeCanvas();
+            redrawLidarRangeCanvas(static_cast<uint32_t *>(range_buf));
         } else {
             lv_obj_add_flag(range_canvas, LV_OBJ_FLAG_HIDDEN);
         }
@@ -1545,9 +1607,9 @@ void SweeperUI::init(bool can_ok)
             if (m_cat_eye_timer) catEyeTimer(m_cat_eye_timer);
         }
         /* Range captions sit directly on the upper-right arc of each ring. */
-        label(dir, "5 m", 451, 93, 44, 24,
+        label(dir, "5 m", 451, kLidarOriginY - 84, 44, 24,
               &lv_font_montserrat_18, kMainPurple);
-        label(dir, "3 m", 347, 72, 44, 24,
+        label(dir, "3 m", 347, kLidarOriginY - 105, 44, 24,
               &lv_font_montserrat_18, kMainGreen);
         /* TAG collection status is above ESP-NOW RSSI at the right edge. */
         m_tag_remote = label(dir, "--- dBm",
@@ -1644,7 +1706,7 @@ void SweeperUI::init(bool can_ok)
         }
 
         for (int i = 0; i < 36; ++i) {
-            m_lidar_points[i] = box(dir, 253, 222, 6, 6,
+            m_lidar_points[i] = box(dir, kLidarOriginX - 3, kLidarOriginY - 3, 6, 6,
                                     kMainAmber, kMainAmber, 3);
             lv_obj_set_style_border_width(m_lidar_points[i], 0, 0);
             lv_obj_clear_flag(m_lidar_points[i], LV_OBJ_FLAG_CLICKABLE);
@@ -2709,20 +2771,23 @@ void SweeperUI::update(const robot_t &d)
     const int charge_alarm_decivolts = (int)lroundf(settingValue(8) * 10.0f);
     const bool low_voltage = d.can_rx_ok &&
                              d.can_voltage_decivolts <= charge_alarm_decivolts;
-    const bool battery_changed = !m_battery_visual_initialized ||
-                                 m_battery_visual_valid != d.can_rx_ok ||
-                                 m_battery_visual_low_voltage != low_voltage ||
-                                 (d.can_rx_ok &&
-                                  m_battery_visual_voltage !=
-                                      d.can_voltage_decivolts);
-    if (m_battery_voltage && m_battery_bar && battery_changed) {
-        if (m_battery_card) {
+    const bool validity_changed = !m_battery_visual_initialized ||
+                                  m_battery_visual_valid != d.can_rx_ok;
+    const bool voltage_changed = validity_changed ||
+        (d.can_rx_ok && m_battery_visual_voltage != d.can_voltage_decivolts);
+    if (m_battery_voltage && m_battery_percent && m_battery_bar) {
+        if (m_battery_card && m_battery_visual_low_voltage != low_voltage) {
             lv_obj_set_style_bg_color(m_battery_card,
                 lv_color_hex(low_voltage ? kFollowStoppedBackground : kMainBackground), 0);
             lv_obj_set_style_border_color(m_battery_card,
                 lv_color_hex(low_voltage ? kMainRed : 0x64748B), 0);
         }
-        if (d.can_rx_ok) {
+        if (validity_changed) {
+            const auto color = lv_color_hex(d.can_rx_ok ? kMainText : kMainRed);
+            lv_obj_set_style_text_color(m_battery_voltage, color, 0);
+            lv_obj_set_style_text_color(m_battery_percent, color, 0);
+        }
+        if (voltage_changed && d.can_rx_ok) {
             /* The current CAN status has no BMS SOC field. Estimate SOC from
                the 24 V pack voltage: 21.0 V = 0%, 27.3 V = 100%. */
             constexpr int kBatteryEmptyDecivolts = 210;
@@ -2731,20 +2796,18 @@ void SweeperUI::update(const robot_t &d)
                 ((int)d.can_voltage_decivolts - kBatteryEmptyDecivolts) * 100 /
                     (kBatteryFullDecivolts - kBatteryEmptyDecivolts),
                 0, 100);
-            lv_label_set_text_fmt(m_battery_voltage,
-                                  "%u.%uV   %d%%",
+            lv_label_set_text_fmt(m_battery_voltage, "%d.%d",
                                   d.can_voltage_decivolts / 10,
-                                  d.can_voltage_decivolts % 10,
-                                  soc);
-            lv_bar_set_value(m_battery_bar, soc, LV_ANIM_OFF);
-            lv_obj_set_style_text_color(m_battery_voltage,
-                                         lv_color_hex(kMainText), 0);
-            m_battery_visual_soc = (uint8_t)soc;
-        } else {
-            lv_label_set_text(m_battery_voltage, "--.-V   --%");
+                                  d.can_voltage_decivolts % 10);
+            if (validity_changed || m_battery_visual_soc != soc) {
+                lv_label_set_text_fmt(m_battery_percent, "%d", soc);
+                lv_bar_set_value(m_battery_bar, soc, LV_ANIM_OFF);
+                m_battery_visual_soc = (uint8_t)soc;
+            }
+        } else if (validity_changed) {
+            lv_label_set_text(m_battery_voltage, "--.-");
+            lv_label_set_text(m_battery_percent, "--");
             lv_bar_set_value(m_battery_bar, 0, LV_ANIM_OFF);
-            lv_obj_set_style_text_color(m_battery_voltage,
-                                         lv_color_hex(kMainRed), 0);
         }
         m_battery_visual_initialized = true;
         m_battery_visual_valid = d.can_rx_ok;
